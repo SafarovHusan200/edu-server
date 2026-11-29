@@ -411,4 +411,89 @@ describe('Quiz attempts', () => {
       .set('Authorization', `Bearer ${otherTeacherToken}`);
     expect(otherCountRes.body.data.count).toBe(0);
   });
+
+  test("anti-cheat: qoidabuzarliklar qayd etiladi va submit'da autoSubmitReason saqlanadi", async () => {
+    const { user: teacher } = await createUser({ role: 'teacher' });
+    const { token: studentToken } = await createUser({ role: 'student' });
+    const { token: otherStudentToken } = await createUser({ role: 'student' });
+    const { quiz, mcq, tf } = await setupQuiz(teacher._id);
+
+    expect(quiz.antiCheat.enabled).toBe(true);
+    expect(quiz.antiCheat.maxViolations).toBe(3);
+
+    const startRes = await request(app)
+      .post(`/api/v1/quizzes/${quiz._id}/start`)
+      .set('Authorization', `Bearer ${studentToken}`);
+    const attemptId = startRes.body.data.attempt._id;
+
+    const first = await request(app)
+      .post(`/api/v1/quizzes/attempts/${attemptId}/violations`)
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ kind: 'tab_hidden', durationMs: 4200 });
+    expect(first.status).toBe(200);
+    expect(first.body.data.violationCount).toBe(1);
+
+    const second = await request(app)
+      .post(`/api/v1/quizzes/attempts/${attemptId}/violations`)
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ kind: 'window_blur' });
+    expect(second.body.data.violationCount).toBe(2);
+
+    const badKind = await request(app)
+      .post(`/api/v1/quizzes/attempts/${attemptId}/violations`)
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ kind: 'hack' });
+    expect(badKind.status).toBe(422);
+
+    const foreign = await request(app)
+      .post(`/api/v1/quizzes/attempts/${attemptId}/violations`)
+      .set('Authorization', `Bearer ${otherStudentToken}`)
+      .send({ kind: 'tab_hidden' });
+    expect(foreign.status).toBe(403);
+
+    const submitRes = await request(app)
+      .post(`/api/v1/quizzes/attempts/${attemptId}/submit`)
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({
+        answers: [
+          { questionId: mcq._id.toString(), givenAnswer: 1 },
+          { questionId: tf._id.toString(), givenAnswer: true },
+        ],
+        autoSubmitReason: 'violations',
+      });
+    expect(submitRes.status).toBe(200);
+    expect(submitRes.body.data.attempt.autoSubmitReason).toBe('violations');
+    expect(submitRes.body.data.attempt.violations).toHaveLength(2);
+    expect(submitRes.body.data.attempt.violations[0]).toMatchObject({
+      kind: 'tab_hidden',
+      durationMs: 4200,
+    });
+
+    // Yakunlangan urinishga qoidabuzarlik yozib bo'lmaydi
+    const afterSubmit = await request(app)
+      .post(`/api/v1/quizzes/attempts/${attemptId}/violations`)
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ kind: 'tab_hidden' });
+    expect(afterSubmit.status).toBe(400);
+
+    const saved = await QuizAttempt.findById(attemptId);
+    expect(saved.violations).toHaveLength(2);
+  });
+
+  test("anti-cheat: o'qituvchi sozlamani qisman yangilasa qolgan maydon saqlanadi", async () => {
+    const { user: teacher, token: teacherToken } = await createUser({ role: 'teacher' });
+    const { quiz } = await setupQuiz(teacher._id, {
+      antiCheat: { enabled: true, maxViolations: 5 },
+    });
+
+    const res = await request(app)
+      .patch(`/api/v1/quizzes/${quiz._id}`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ antiCheat: { enabled: false } });
+
+    expect(res.status).toBe(200);
+    const updated = await Quiz.findById(quiz._id);
+    expect(updated.antiCheat.enabled).toBe(false);
+    expect(updated.antiCheat.maxViolations).toBe(5);
+  });
 });

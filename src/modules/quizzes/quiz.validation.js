@@ -79,6 +79,16 @@ const quizValidation = [
     .isInt({ min: 1 })
     .withMessage("targetGrades.timeLimit kamida 1 daqiqa bo'lishi kerak"),
 
+  body('antiCheat.enabled')
+    .optional()
+    .isBoolean()
+    .withMessage("antiCheat.enabled true/false bo'lishi kerak"),
+
+  body('antiCheat.maxViolations')
+    .optional()
+    .isInt({ min: 0, max: 20 })
+    .withMessage("antiCheat.maxViolations 0-20 oralig'ida bo'lishi kerak"),
+
   // Masalan: "2026-08-10T09:00:00+05:00" (Toshkent vaqti bilan, offset ko'rsatilgan holda)
   body('availableFrom')
     .optional()
@@ -142,6 +152,24 @@ const submitValidation = [
     .withMessage("questionId noto'g'ri format"),
 
   body('answers.*.givenAnswer').notEmpty().withMessage('givenAnswer kiritilishi shart'),
+
+  body('autoSubmitReason')
+    .optional({ values: 'null' })
+    .isIn(['violations', 'time'])
+    .withMessage("autoSubmitReason: violations yoki time bo'lishi kerak"),
+];
+
+const VIOLATION_KINDS = ['tab_hidden', 'window_blur', 'fullscreen_exit'];
+
+const violationValidation = [
+  body('kind')
+    .isIn(VIOLATION_KINDS)
+    .withMessage(`kind: ${VIOLATION_KINDS.join(', ')} dan biri bo'lishi kerak`),
+
+  body('durationMs')
+    .optional({ values: 'null' })
+    .isInt({ min: 0 })
+    .withMessage("durationMs musbat butun son bo'lishi kerak"),
 ];
 
 const shareQuizValidation = [
@@ -158,5 +186,6 @@ module.exports = {
   quizValidation,
   questionValidation,
   submitValidation,
+  violationValidation,
   shareQuizValidation,
 };

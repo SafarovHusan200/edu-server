@@ -17,15 +17,30 @@ const startAttempt = asyncHandler(async (req, res) => {
 // POST /api/v1/quiz-attempts/:attemptId/submit
 // ─────────────────────────────────────────
 const submitAttempt = asyncHandler(async (req, res) => {
-  const { answers } = req.body;
+  const { answers, autoSubmitReason } = req.body;
 
   const attempt = await quizAttemptService.submitAttempt(
     req.params.attemptId,
     req.user.id,
-    answers
+    answers,
+    { autoSubmitReason }
   );
 
   res.status(200).json(new ApiResponse(200, 'Quiz yakunlandi', { attempt }));
+});
+
+// ─────────────────────────────────────────
+// POST /api/v1/quizzes/attempts/:attemptId/violations
+// ─────────────────────────────────────────
+const logViolation = asyncHandler(async (req, res) => {
+  const { kind, durationMs } = req.body;
+
+  const data = await quizAttemptService.logViolation(req.params.attemptId, req.user.id, {
+    kind,
+    durationMs,
+  });
+
+  res.status(200).json(new ApiResponse(200, 'Qoidabuzarlik qayd etildi', data));
 });
 
 // ─────────────────────────────────────────
@@ -111,6 +126,7 @@ const getPendingReviewsCount = asyncHandler(async (req, res) => {
 module.exports = {
   startAttempt,
   submitAttempt,
+  logViolation,
   getMyAttempts,
   getQuizResults,
   reviewOpenEnded,

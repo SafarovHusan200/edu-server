@@ -93,6 +93,7 @@ const createQuiz = async ({
   availableFrom,
   availableUntil,
   targetGrades,
+  antiCheat,
   createdBy,
 }) => {
   if (targetType !== 'standalone' && !targetId) {
@@ -127,6 +128,7 @@ const createQuiz = async ({
     availableFrom: availableFrom ?? null,
     availableUntil: availableUntil ?? null,
     targetGrades,
+    ...(antiCheat ? { antiCheat: pick(antiCheat, ['enabled', 'maxViolations']) } : {}),
     createdBy,
   });
 
@@ -365,6 +367,7 @@ const getQuizByIdWithAnswers = async (quizId) => {
 const QUIZ_UPDATABLE_FIELDS = [
   'title', 'description', 'targetType', 'targetId', 'passingScore', 'maxAttempts',
   'timeLimit', 'targetGrades', 'availableFrom', 'availableUntil', 'isActive',
+  'antiCheat',
 ];
 // quiz (savolni boshqa quiz'ga ko'chirish) o'zgartirilmaydi
 const QUESTION_UPDATABLE_FIELDS = ['text', 'type', 'options', 'correctAnswer', 'sampleAnswer', 'points', 'order'];
@@ -376,6 +379,16 @@ const updateQuiz = async (quizId, userId, rawUpdate) => {
 
   if (quiz.createdBy.toString() !== userId.toString()) {
     throw new ApiError(403, 'Siz bu quizni tahrirlay olmaysiz');
+  }
+
+  // antiCheat qisman yuborilishi mumkin (masalan faqat enabled) — yuborilmagan
+  // maydon mavjud qiymatida qoladi, butun obyekt almashib ketmaydi
+  if (updateData.antiCheat !== undefined) {
+    updateData.antiCheat = {
+      enabled: quiz.antiCheat?.enabled ?? true,
+      maxViolations: quiz.antiCheat?.maxViolations ?? 3,
+      ...pick(updateData.antiCheat ?? {}, ['enabled', 'maxViolations']),
+    };
   }
 
   if (updateData.targetGrades !== undefined && updateData.targetGrades.length === 0) {

@@ -56,6 +56,30 @@ const quizAttemptSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Test vaqtida qayd etilgan qoidabuzarliklar (quiz.antiCheat yoqilgan bo'lsa) —
+    // o'quvchi test oynasidan chiqqan har bir holat: boshqa tab/ilovaga o'tish
+    // (tab_hidden), boshqa oynaga o'tish — Alt+Tab (window_blur), to'liq ekrandan
+    // chiqish (fullscreen_exit). durationMs — test oynasidan tashqarida o'tgan vaqt
+    violations: {
+      type: [
+        {
+          _id: false,
+          kind: {
+            type: String,
+            enum: ['tab_hidden', 'window_blur', 'fullscreen_exit'],
+            required: true,
+          },
+          at: { type: Date, default: Date.now },
+          durationMs: { type: Number, default: null, min: 0 },
+        },
+      ],
+      default: [],
+    },
+
+    // Test o'quvchi tugmasi bilan emas, avtomatik yakunlangan bo'lsa — sababi:
+    // 'violations' (qoidabuzarliklar limiti), 'time' (vaqt tugadi)
+    autoSubmitReason: { type: String, enum: ['violations', 'time', null], default: null },
+
     startedAt: { type: Date, default: Date.now },
     submittedAt: { type: Date, default: null },
   },

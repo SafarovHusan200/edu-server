@@ -102,6 +102,16 @@ const quizSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+
+    // Test vaqtida ko'chirishga qarshi nazorat (anti-cheat). Brauzer Alt+Tab / Ctrl+T'ni
+    // bloklay olmaydi — shuning uchun frontend o'quvchi test oynasidan chiqqanini
+    // (boshqa tab/oyna, to'liq ekrandan chiqish) aniqlaydi va attempt.violations'ga yozadi.
+    // maxViolations — shuncha qoidabuzarlikdan keyin test avtomatik yakunlanadi
+    // (0 — avtomatik yakunlanmaydi, faqat ogohlantiriladi va o'qituvchiga ko'rsatiladi)
+    antiCheat: {
+      enabled: { type: Boolean, default: true },
+      maxViolations: { type: Number, default: 3, min: 0, max: 20 },
+    },
   },
   { timestamps: true }
 );

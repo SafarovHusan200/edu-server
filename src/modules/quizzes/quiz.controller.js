@@ -19,6 +19,7 @@ const createQuiz = asyncHandler(async (req, res) => {
     availableFrom,
     availableUntil,
     targetGrades,
+    antiCheat,
   } = req.body;
 
   const quiz = await quizService.createQuiz({
@@ -32,6 +33,7 @@ const createQuiz = asyncHandler(async (req, res) => {
     availableFrom,
     availableUntil,
     targetGrades,
+    antiCheat,
     createdBy: req.user.id,
   });
 

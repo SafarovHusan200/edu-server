@@ -162,7 +162,7 @@ const startAttempt = async (quizId, studentId) => {
 // ─────────────────────────────────────────
 // SUBMIT ATTEMPT
 // ─────────────────────────────────────────
-const submitAttempt = async (attemptId, studentId, answers) => {
+const submitAttempt = async (attemptId, studentId, answers, { autoSubmitReason = null } = {}) => {
   // answers = [{ questionId, givenAnswer }, ...]
 
   const attempt = await QuizAttempt.findById(attemptId);
@@ -248,6 +248,7 @@ const submitAttempt = async (attemptId, studentId, answers) => {
   attempt.passed = passed;
   attempt.status = hasOpenEnded ? 'submitted' : 'reviewed';
   attempt.submittedAt = new Date();
+  attempt.autoSubmitReason = autoSubmitReason ?? null;
 
   const [student, teacher] = await Promise.all([
     User.findById(studentId).select('name grade'),
@@ -315,6 +316,49 @@ const submitAttempt = async (attemptId, studentId, answers) => {
   await attempt.save();
 
   return attempt;
+};
+
+// ─────────────────────────────────────────
+// LOG VIOLATION (anti-cheat)
+// ─────────────────────────────────────────
+// Bitta urinishda saqlanadigan yozuvlar chegarasi — so'rovlar bilan bazani to'ldirib
+// yubormaslik uchun (undan keyingilari hisobga olinmaydi)
+const MAX_STORED_VIOLATIONS = 100;
+
+const logViolation = async (attemptId, studentId, { kind, durationMs = null }) => {
+  const attempt = await QuizAttempt.findOneAndUpdate(
+    {
+      _id: attemptId,
+      student: studentId,
+      status: 'in_progress',
+      [`violations.${MAX_STORED_VIOLATIONS - 1}`]: { $exists: false },
+    },
+    {
+      $push: {
+        violations: {
+          kind,
+          at: new Date(),
+          durationMs: durationMs == null ? null : Math.round(durationMs),
+        },
+      },
+    },
+    { returnDocument: 'after' }
+  );
+
+  if (!attempt) {
+    const existing = await QuizAttempt.findById(attemptId).select('student status violations');
+    if (!existing) throw new ApiError(404, 'Attempt topilmadi');
+    if (existing.student.toString() !== studentId.toString()) {
+      throw new ApiError(403, 'Bu attempt sizniki emas');
+    }
+    if (existing.status !== 'in_progress') {
+      throw new ApiError(400, 'Bu attempt allaqachon yakunlangan');
+    }
+    // Chegara to'lgan — yangisi yozilmaydi, mavjud son qaytariladi
+    return { violationCount: existing.violations.length };
+  }
+
+  return { violationCount: attempt.violations.length };
 };
 
 // ─────────────────────────────────────────
@@ -553,6 +597,7 @@ module.exports = {
   TEACHER_RESULT_TITLE,
   startAttempt,
   submitAttempt,
+  logViolation,
   getMyAttempts,
   getQuizResults,
   reviewOpenEnded,

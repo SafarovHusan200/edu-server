@@ -12,6 +12,7 @@ const {
   quizValidation,
   questionValidation,
   submitValidation,
+  violationValidation,
   shareQuizValidation,
 } = require('./quiz.validation');
 const validate = require('../../middleware/validate');
@@ -600,6 +601,45 @@ router.post(
   submitValidation,
   validate,
   attemptController.submitAttempt
+);
+
+/**
+ * @swagger
+ * /quizzes/attempts/{attemptId}/violations:
+ *   post:
+ *     summary: Test vaqtidagi qoidabuzarlikni qayd etish (anti-cheat)
+ *     tags: [Quizzes]
+ *     description: |
+ *       Ruxsat: student (faqat o'z in_progress urinishi). Frontend o'quvchi test oynasidan
+ *       chiqqanini aniqlaganda yuboradi: tab_hidden — boshqa tab/ilovaga o'tdi (Ctrl+T),
+ *       window_blur — boshqa oynaga o'tdi (Alt+Tab), fullscreen_exit — to'liq ekrandan chiqdi.
+ *       Bitta urinishda ko'pi bilan 100 ta yozuv saqlanadi.
+ *     parameters:
+ *       - { name: attemptId, in: path, required: true, schema: { type: string } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [kind]
+ *             properties:
+ *               kind: { type: string, enum: [tab_hidden, window_blur, fullscreen_exit] }
+ *               durationMs: { type: integer, nullable: true, description: "Test oynasidan tashqarida o'tgan vaqt" }
+ *     responses:
+ *       200:
+ *         description: "Qayd etildi — data: { violationCount }"
+ *       400: { description: Urinish allaqachon yakunlangan }
+ *       403: { $ref: '#/components/responses/Forbidden' }
+ *       422: { $ref: '#/components/responses/ValidationError' }
+ */
+router.post(
+  '/attempts/:attemptId/violations',
+  authenticate,
+  authorize('student'),
+  violationValidation,
+  validate,
+  attemptController.logViolation
 );
 
 /**
