@@ -1,6 +1,5 @@
 // src/modules/lessons/lesson.service.js
 
-const fs = require('fs');
 const path = require('path');
 const Lesson = require('./lesson.model');
 const pick = require('../../utils/pick');
@@ -16,23 +15,10 @@ const { LESSON_COMPLETE_REWARD } = require('../../config/gamification');
 const { applyDiamondMultiplier } = require('../../utils/diamonds');
 const { frontendLinks } = require('../../config/frontendLinks');
 const { LESSONS_STORAGE_DIR } = require('../../middleware/upload');
-const { LESSON_FILE_PREFIX, signLessonMedia } = require('../../utils/mediaSigning');
-const { convertLessonVideo, deleteHlsOutput } = require('../../utils/hlsConverter');
+const { signLessonMedia } = require('../../utils/mediaSigning');
+const { convertLessonVideo } = require('../../utils/hlsConverter');
+const { deleteLessonFiles, deleteLessonStorageFile, deleteHlsDir, isLessonStoragePath } = require('../../utils/lessonFiles');
 const { enqueueConversion } = require('../../utils/conversionQueue');
-
-// Eski videoni almashtirishda diskdagi faylni o'chiradi. videoUrl tashqi havola
-// (masalan YouTube) bo'lishi ham mumkin — faqat o'zimiz yuklagan (himoyalangan
-// STORAGE_ROOT/lessons'dagi) fayllarnigina o'chirishga urinamiz
-const deleteUploadedVideo = (publicPath) => {
-  if (!publicPath || !publicPath.startsWith(LESSON_FILE_PREFIX)) return;
-
-  const absolutePath = path.join(LESSONS_STORAGE_DIR, path.basename(publicPath));
-  fs.unlink(absolutePath, (error) => {
-    if (error && error.code !== 'ENOENT') {
-      console.error("Video faylni o'chirishda xato:", error.message);
-    }
-  });
-};
 
 // setVideo'da yangi mp4 yuklangandan keyin fonda (navbatda) HLS+AES-128'ga o'tkazadi.
 // Natija lesson.videoStatus="ready"/"failed" sifatida DB'ga yoziladi — javob tayyor
@@ -157,8 +143,23 @@ const updateLesson = async (lessonId, userId, role, updateData) => {
     }
   }
 
+  const previousVideoUrl = lesson.videoUrl;
+  const videoReplaced = 'videoUrl' in changes && changes.videoUrl !== previousVideoUrl;
+  // O'zimiz yuklagan video tashqi havola/null bilan almashtirilsa, eski HLS endi
+  // ishlatilmaydi — aks holda videoStatus="ready" bo'lib qolib, yangi havola o'rniga
+  // eski (o'chiriladigan) HLS qaytarilardi
+  if (videoReplaced && isLessonStoragePath(previousVideoUrl)) {
+    lesson.videoStatus = 'none';
+  }
+
   Object.assign(lesson, changes);
   await lesson.save();
+
+  if (videoReplaced && isLessonStoragePath(previousVideoUrl)) {
+    await deleteLessonStorageFile(previousVideoUrl);
+    await deleteHlsDir(lesson._id);
+  }
+
   return lesson;
 };
 
@@ -205,7 +206,7 @@ const deleteLesson = async (lessonId, userId, role) => {
   }
 
   await lesson.deleteOne();
-  deleteHlsOutput(lesson._id);
+  await deleteLessonFiles(lesson);
   await recalcProgressForCourse(course._id);
 };
 
@@ -235,8 +236,7 @@ const setVideo = async (lessonId, userId, role, publicPath, durationMinutes) => 
     throw new ApiError(403, 'Siz bu darsni tahrirlay olmaysiz');
   }
 
-  deleteUploadedVideo(lesson.videoUrl);
-  deleteHlsOutput(lesson._id);
+  const previousVideoUrl = lesson.videoUrl;
   lesson.videoUrl = publicPath;
   lesson.videoStatus = 'processing';
   if (durationMinutes !== undefined) {
@@ -244,6 +244,11 @@ const setVideo = async (lessonId, userId, role, publicPath, durationMinutes) => 
   }
 
   await lesson.save();
+
+  // Eski fayl yangi videoUrl saqlangandan KEYIN o'chiriladi — deleteLessonStorageFile
+  // boshqa hujjat hali ham shu faylga havola qilmayotganini bazadan tekshiradi
+  if (previousVideoUrl !== publicPath) await deleteLessonStorageFile(previousVideoUrl);
+  await deleteHlsDir(lesson._id);
 
   const absolutePath = path.join(LESSONS_STORAGE_DIR, path.basename(publicPath));
   queueHlsConversion(lesson._id, absolutePath);

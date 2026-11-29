@@ -15,6 +15,7 @@ const ApiError = require('../../utils/ApiError');
 const { getPagination, buildMeta } = require('../../utils/paginate');
 const { countLessonsByCourse, countStudentsByCourse } = require('../../utils/lessonsCount');
 const { signLessonMedia } = require('../../utils/mediaSigning');
+const { deleteLessonFiles, deleteCourseThumbnail } = require('../../utils/lessonFiles');
 
 // Har bir kursga lessonsCount (darslar soni) va studentsCount (yozilganlar soni)
 // qo'shadi — courses plain object bo'lishi kerak (find().lean() orqali olingan)
@@ -261,9 +262,18 @@ const deleteCourse = async (courseId, userId, role) => {
     );
   }
 
+  // Fayllarni tozalash uchun darslar o'chirishdan OLDIN olinadi (deleteMany hujjatlarni
+  // qaytarmaydi), fayllar esa hujjatlar o'chirilgandan KEYIN o'chiriladi
+  const lessons = await Lesson.find({ course: courseId }).select('_id videoUrl attachments').lean();
+
   await Lesson.deleteMany({ course: courseId });
   await Review.deleteMany({ course: courseId });
   await course.deleteOne();
+
+  for (const lesson of lessons) {
+    await deleteLessonFiles(lesson);
+  }
+  await deleteCourseThumbnail(course.thumbnail);
 };
 
 const setThumbnail = async (courseId, userId, role, publicPath) => {
@@ -274,8 +284,11 @@ const setThumbnail = async (courseId, userId, role, publicPath) => {
     throw new ApiError(403, 'Siz bu kursni tahrirlay olmaysiz');
   }
 
+  const previousThumbnail = course.thumbnail;
   course.thumbnail = publicPath;
   await course.save();
+
+  if (previousThumbnail !== publicPath) await deleteCourseThumbnail(previousThumbnail);
   return course;
 };
 
