@@ -190,7 +190,11 @@ const submitAttempt = async (attemptId, studentId, answers, { autoSubmitReason =
 
   if (elapsedSeconds > effectiveTimeLimit * 60 + GRACE_SECONDS) {
     attempt.status = 'expired';
-    attempt.submittedAt = new Date();
+    // Urinish vaqt tugagan paytda yopilgan deb yoziladi — o'quvchi testni ochib
+    // tashlab ketib, kunlar o'tib qaytsa ham davomiylik vaqt limitidan oshmaydi
+    attempt.submittedAt = new Date(
+      attempt.startedAt.getTime() + effectiveTimeLimit * 60 * 1000
+    );
     await attempt.save();
     throw new ApiError(
       400,
