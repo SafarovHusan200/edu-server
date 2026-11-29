@@ -130,6 +130,176 @@ describe('Quiz attempts', () => {
     const attempt = await QuizAttempt.findById(attemptId);
     expect(attempt.status).toBe('expired');
     expect(attempt.scorePercent).toBe(0);
+    // Davomiylik — o'quvchi qaytgan payt emas, vaqt limiti
+    expect(attempt.durationSeconds).toBe(10 * 60);
+  });
+
+  describe('saqlangan javoblar (draft)', () => {
+    const startQuiz = async (quizOverrides) => {
+      const { user: teacher } = await createUser({ role: 'teacher' });
+      const { token } = await createUser({ role: 'student' });
+      const { quiz, mcq, tf } = await setupQuiz(teacher._id, quizOverrides);
+      const startRes = await request(app)
+        .post(`/api/v1/quizzes/${quiz._id}/start`)
+        .set('Authorization', `Bearer ${token}`);
+      return { token, quiz, mcq, tf, attemptId: startRes.body.data.attempt._id };
+    };
+    const save = (attemptId, token, answers) =>
+      request(app)
+        .put(`/api/v1/quizzes/attempts/${attemptId}/answers`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ answers });
+
+    test('qayta boshlanganda (resume) saqlangan javoblar qaytadi', async () => {
+      const { token, quiz, mcq, attemptId } = await startQuiz();
+      await save(attemptId, token, [{ questionId: mcq._id.toString(), givenAnswer: 0 }]);
+
+      const resumeRes = await request(app)
+        .post(`/api/v1/quizzes/${quiz._id}/start`)
+        .set('Authorization', `Bearer ${token}`);
+      expect(resumeRes.body.data.attempt._id).toBe(attemptId);
+      expect(resumeRes.body.data.attempt.draftAnswers).toEqual([
+        { question: mcq._id.toString(), givenAnswer: 0 },
+      ]);
+    });
+
+    test('kech yuborilsa — yuborilgan emas, vaqt ichida saqlangan javoblar baholanadi', async () => {
+      const { token, mcq, tf, attemptId } = await startQuiz({ timeLimit: 10 });
+      // Vaqt ichida faqat bitta to'g'ri javob saqlangan
+      await save(attemptId, token, [{ questionId: mcq._id.toString(), givenAnswer: 1 }]);
+      await QuizAttempt.findByIdAndUpdate(attemptId, {
+        startedAt: new Date(Date.now() - 20 * 60 * 1000),
+      });
+
+      // Vaqt tugagach ikkala to'g'ri javob bilan yuboradi — ikkinchisi hisoblanmaydi
+      const submitRes = await request(app)
+        .post(`/api/v1/quizzes/attempts/${attemptId}/submit`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          answers: [
+            { questionId: mcq._id.toString(), givenAnswer: 1 },
+            { questionId: tf._id.toString(), givenAnswer: true },
+          ],
+        });
+
+      expect(submitRes.status).toBe(200);
+      const attempt = await QuizAttempt.findById(attemptId);
+      expect(attempt.status).toBe('reviewed');
+      expect(attempt.scorePercent).toBe(50);
+      expect(attempt.autoSubmitReason).toBe('time');
+      expect(attempt.durationSeconds).toBe(10 * 60);
+    });
+
+    test('vaqt tugagach javob saqlab bo\'lmaydi', async () => {
+      const { token, mcq, attemptId } = await startQuiz({ timeLimit: 10 });
+      await QuizAttempt.findByIdAndUpdate(attemptId, {
+        startedAt: new Date(Date.now() - 20 * 60 * 1000),
+      });
+
+      const res = await save(attemptId, token, [{ questionId: mcq._id.toString(), givenAnswer: 1 }]);
+      expect(res.status).toBe(400);
+      expect((await QuizAttempt.findById(attemptId)).draftAnswers).toHaveLength(0);
+    });
+
+    test('boshqa o\'quvchining urinishiga saqlab bo\'lmaydi', async () => {
+      const { mcq, attemptId } = await startQuiz();
+      const { token: otherToken } = await createUser({ role: 'student' });
+      const res = await save(attemptId, otherToken, [
+        { questionId: mcq._id.toString(), givenAnswer: 1 },
+      ]);
+      expect(res.status).toBe(403);
+    });
+  });
+
+  describe('expireOverdueAttempts (cron)', () => {
+    const { expireOverdueAttempts } = require('../src/modules/quiz-attempts/quizAttempt.service');
+
+    const startAndBackdate = async (minutesAgo, quizOverrides) => {
+      const { user: teacher } = await createUser({ role: 'teacher' });
+      const { token } = await createUser({ role: 'student' });
+      const { quiz } = await setupQuiz(teacher._id, quizOverrides);
+      const startRes = await request(app)
+        .post(`/api/v1/quizzes/${quiz._id}/start`)
+        .set('Authorization', `Bearer ${token}`);
+      const attemptId = startRes.body.data.attempt._id;
+      const startedAt = new Date(Date.now() - minutesAgo * 60 * 1000);
+      await QuizAttempt.findByIdAndUpdate(attemptId, { startedAt });
+      return { attemptId, startedAt, quiz };
+    };
+
+    test('vaqti o\'tib ketgan tashlab ketilgan urinish expired bo\'ladi', async () => {
+      const { attemptId, startedAt } = await startAndBackdate(60, { timeLimit: 30 });
+
+      const result = await expireOverdueAttempts();
+      expect(result.expired).toBeGreaterThanOrEqual(1);
+
+      const attempt = await QuizAttempt.findById(attemptId);
+      expect(attempt.status).toBe('expired');
+      expect(attempt.autoSubmitReason).toBe('time');
+      expect(attempt.submittedAt.getTime()).toBe(startedAt.getTime() + 30 * 60 * 1000);
+      expect(attempt.scorePercent).toBe(0);
+    });
+
+    test('vaqti hali tugamagan urinishga tegmaydi', async () => {
+      const { attemptId } = await startAndBackdate(10, { timeLimit: 30 });
+      await expireOverdueAttempts();
+      expect((await QuizAttempt.findById(attemptId)).status).toBe('in_progress');
+    });
+
+    test('vaqt endigina tugagan (frontend yuborayotgan) urinishga tegmaydi', async () => {
+      // 30 daqiqa limit, 30 daqiqa 30 soniya o'tgan — GRACE + zahira ichida
+      const { attemptId } = await startAndBackdate(30.5, { timeLimit: 30 });
+      await expireOverdueAttempts();
+      expect((await QuizAttempt.findById(attemptId)).status).toBe('in_progress');
+    });
+
+    test('saqlangan javoblar bo\'lsa cron ular bo\'yicha baholaydi', async () => {
+      const { user: teacher } = await createUser({ role: 'teacher' });
+      const { token } = await createUser({ role: 'student' });
+      const { quiz, mcq, tf } = await setupQuiz(teacher._id, { timeLimit: 30 });
+      const startRes = await request(app)
+        .post(`/api/v1/quizzes/${quiz._id}/start`)
+        .set('Authorization', `Bearer ${token}`);
+      const attemptId = startRes.body.data.attempt._id;
+
+      // Test davomida: 1 ta to'g'ri, 1 ta noto'g'ri javob saqlandi
+      const saveRes = await request(app)
+        .put(`/api/v1/quizzes/attempts/${attemptId}/answers`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          answers: [
+            { questionId: mcq._id.toString(), givenAnswer: 1 },
+            { questionId: tf._id.toString(), givenAnswer: false },
+          ],
+        });
+      expect(saveRes.status).toBe(200);
+      expect(saveRes.body.data.savedCount).toBe(2);
+
+      // O'quvchi tabni yopib ketdi — vaqt o'tdi
+      const startedAt = new Date(Date.now() - 60 * 60 * 1000);
+      await QuizAttempt.findByIdAndUpdate(attemptId, { startedAt });
+
+      const result = await expireOverdueAttempts();
+      expect(result.graded).toBeGreaterThanOrEqual(1);
+
+      const attempt = await QuizAttempt.findById(attemptId);
+      expect(attempt.status).toBe('reviewed');
+      expect(attempt.scorePercent).toBe(50);
+      expect(attempt.passed).toBe(true);
+      expect(attempt.autoSubmitReason).toBe('time');
+      expect(attempt.submittedAt.getTime()).toBe(startedAt.getTime() + 30 * 60 * 1000);
+      expect(attempt.draftAnswers).toHaveLength(0);
+    });
+
+    test('sinf uchun alohida timeLimit hisobga olinadi', async () => {
+      // Umumiy 30, 5-sinf uchun 60 daqiqa — 45 daqiqa o'tgan urinish hali ochiq
+      const { attemptId } = await startAndBackdate(45, {
+        timeLimit: 30,
+        targetGrades: [{ number: 5, letter: null, timeLimit: 60 }],
+      });
+      await expireOverdueAttempts();
+      expect((await QuizAttempt.findById(attemptId)).status).toBe('in_progress');
+    });
   });
 
   test('boshqa teacher quiz natijalarini ko\'ra olmaydi', async () => {

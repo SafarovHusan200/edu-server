@@ -10,6 +10,7 @@ const connectDB = require('./src/config/db');
 const app = require('./src/app');
 const { startBackupScheduler } = require('./src/jobs/dbBackup.scheduler');
 const { startPaymentDraftScheduler } = require('./src/jobs/paymentDraft.scheduler');
+const { startQuizAttemptExpiryScheduler } = require('./src/jobs/quizAttemptExpiry.scheduler');
 const { initSocket } = require('./src/socket');
 
 const PORT = process.env.PORT || 5000;
@@ -53,6 +54,9 @@ const start = async () => {
 
   // 2.2 Eski draft to'lovlarni Multicard'da tekshirib, to'lanmaganlarini 'expired' qilish
   startPaymentDraftScheduler();
+
+  // 2.3 Vaqti o'tib, yuborilmay qolgan test urinishlarini 'expired' qilish
+  startQuizAttemptExpiryScheduler();
 
   // 3. HTTP server
   server = app.listen(PORT, () => {

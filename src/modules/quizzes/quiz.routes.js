@@ -12,6 +12,7 @@ const {
   quizValidation,
   questionValidation,
   submitValidation,
+  draftAnswersValidation,
   violationValidation,
   shareQuizValidation,
 } = require('./quiz.validation');
@@ -601,6 +602,53 @@ router.post(
   submitValidation,
   validate,
   attemptController.submitAttempt
+);
+
+/**
+ * @swagger
+ * /quizzes/attempts/{attemptId}/answers:
+ *   put:
+ *     summary: Test davomida belgilangan javoblarni saqlash (baholanmaydi)
+ *     tags: [Quizzes]
+ *     description: |
+ *       Ruxsat: student (faqat o'z in_progress urinishi). Har safar belgilangan javoblarning
+ *       TO'LIQ ro'yxati yuboriladi va oldingisini almashtiradi. O'quvchi testni yubormay
+ *       ketsa (tab yopildi, internet uzildi) vaqt tugagach shu javoblar bo'yicha baholanadi.
+ *       Vaqt limiti tugagach qabul qilinmaydi (400, ATTEMPT_EXPIRED).
+ *     parameters:
+ *       - { name: attemptId, in: path, required: true, schema: { type: string } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [answers]
+ *             properties:
+ *               answers:
+ *                 type: array
+ *                 maxItems: 500
+ *                 items:
+ *                   type: object
+ *                   required: [questionId, givenAnswer]
+ *                   properties:
+ *                     questionId: { type: string }
+ *                     givenAnswer:
+ *                       description: "multiple_choice → variant indeksi, true_false → true/false, open_ended → matn"
+ *     responses:
+ *       200:
+ *         description: "Saqlandi — data: { savedCount, savedAt }"
+ *       400: { description: Urinish yakunlangan yoki vaqt tugagan }
+ *       403: { $ref: '#/components/responses/Forbidden' }
+ *       422: { $ref: '#/components/responses/ValidationError' }
+ */
+router.put(
+  '/attempts/:attemptId/answers',
+  authenticate,
+  authorize('student'),
+  draftAnswersValidation,
+  validate,
+  attemptController.saveDraftAnswers
 );
 
 /**

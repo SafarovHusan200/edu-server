@@ -80,6 +80,22 @@ const quizAttemptSchema = new mongoose.Schema(
     // 'violations' (qoidabuzarliklar limiti), 'time' (vaqt tugadi)
     autoSubmitReason: { type: String, enum: ['violations', 'time', null], default: null },
 
+    // Test davomida (in_progress) frontend saqlab boradigan, hali baholanmagan javoblar.
+    // O'quvchi yubormay ketsa (tab yopildi, internet uzildi) vaqt tugagach shular
+    // bo'yicha baholanadi; boshqa qurilmadan qaytganda javoblar shulardan tiklanadi.
+    // Urinish yakunlangach tozalanadi (baholangan javoblar — `answers`'da)
+    draftAnswers: {
+      type: [
+        {
+          _id: false,
+          question: { type: mongoose.Schema.Types.ObjectId, ref: 'Question', required: true },
+          givenAnswer: { type: mongoose.Schema.Types.Mixed, default: null },
+        },
+      ],
+      default: [],
+    },
+    draftSavedAt: { type: Date, default: null },
+
     startedAt: { type: Date, default: Date.now },
     submittedAt: { type: Date, default: null },
   },

@@ -20,6 +20,10 @@ const { frontendLinks } = require('../../config/frontendLinks');
 const { getPagination } = require('../../utils/paginate');
 const { formatGrade } = require('../user-activity/userActivity.service');
 
+// Vaqt limiti tugagandan keyin ham shuncha soniya ichida kelgan submit qabul qilinadi
+// (tarmoq kechikishi uchun zahira)
+const SUBMIT_GRACE_SECONDS = 20;
+
 // O'qituvchiga boradigan "📥 Yangi natija" xabari matni — avtomatik baholangan test,
 // saytda va botda ochiq savollarni baholash: uchala holatda ham bir xil shakl
 const formatTeacherResultMessage = ({ student, quizTitle, correctCount, totalQuestions, scorePercent, passed }) => {
@@ -121,6 +125,17 @@ const startAttempt = async (quizId, studentId) => {
     );
   }
 
+  // Tugallanmagan attempt bo'lsa — qayta boshlash o'rniga davom ettiradi. Urinishlar
+  // limitidan OLDIN tekshiriladi: ochiq urinishning o'zi ham sanaladi, aks holda
+  // oxirgi ruxsat etilgan urinishni (masalan 1 urinishli testda) davom ettirib bo'lmasdi
+  const inProgress = await QuizAttempt.findOne({
+    quiz: quizId,
+    student: studentId,
+    status: 'in_progress',
+  });
+
+  if (inProgress) return inProgress;
+
   // Necha marta uringan
   const attemptCount = await QuizAttempt.countDocuments({ quiz: quizId, student: studentId });
 
@@ -139,15 +154,6 @@ const startAttempt = async (quizId, studentId) => {
       `Siz bu quizga ${effectiveMaxAttempts} martadan ko'p urina olmaysiz${premiumHint}`
     );
   }
-
-  // Tugallanmagan attempt bormi
-  const inProgress = await QuizAttempt.findOne({
-    quiz: quizId,
-    student: studentId,
-    status: 'in_progress',
-  });
-
-  if (inProgress) return inProgress; // qayta boshlash o'rniga davom ettiradi
 
   const attempt = await QuizAttempt.create({
     quiz: quizId,
@@ -179,30 +185,65 @@ const submitAttempt = async (attemptId, studentId, answers, { autoSubmitReason =
   const quiz = await Quiz.findById(attempt.quiz);
 
   // Vaqt limiti tekshiruvi — tarmoq kechikishi uchun kichik zahira (GRACE) bilan.
-  // Oshib ketgan bo'lsa attempt 'expired' deb yakunlanadi (0 ball, diamond berilmaydi,
-  // bu urinish ham maxAttempts hisobiga kiradi) — aks holda student cheksiz vaqt
-  // javob izlab, keyin oddiy submit qilib normal baho olishi mumkin edi.
-  const GRACE_SECONDS = 20;
-  const studentGradeDoc = await User.findById(studentId).select('grade');
-  const matchedGrade = findMatchingTargetGrade(quiz, studentGradeDoc?.grade);
-  const effectiveTimeLimit = getEffectiveTimeLimit(quiz, matchedGrade); // daqiqada
-  const elapsedSeconds = (Date.now() - attempt.startedAt.getTime()) / 1000;
-
-  if (elapsedSeconds > effectiveTimeLimit * 60 + GRACE_SECONDS) {
-    attempt.status = 'expired';
-    // Urinish vaqt tugagan paytda yopilgan deb yoziladi — o'quvchi testni ochib
-    // tashlab ketib, kunlar o'tib qaytsa ham davomiylik vaqt limitidan oshmaydi
-    attempt.submittedAt = new Date(
-      attempt.startedAt.getTime() + effectiveTimeLimit * 60 * 1000
-    );
-    await attempt.save();
+  // Oshib ketgan bo'lsa hozir yuborilgan javoblar QABUL QILINMAYDI (aks holda student
+  // cheksiz vaqt javob izlab, keyin oddiy submit qilib normal baho olishi mumkin edi):
+  // faqat vaqt ichida serverga saqlangan javoblar (draftAnswers) baholanadi, ular
+  // bo'lmasa urinish 'expired' (0 ball). Bu urinish ham maxAttempts hisobiga kiradi.
+  const deadline = await getAttemptDeadline(attempt, quiz);
+  if (Date.now() > deadline.getTime() + SUBMIT_GRACE_SECONDS * 1000) {
+    const { graded } = await closeOverdueAttempt(attempt, quiz, deadline);
+    if (graded) return attempt;
+    const limitMinutes = Math.round((deadline - attempt.startedAt) / 60000);
     throw new ApiError(
       400,
-      `Vaqt tugagan (${effectiveTimeLimit} daqiqa) — bu urinish bekor qilindi`,
+      `Vaqt tugagan (${limitMinutes} daqiqa) — bu urinish bekor qilindi`,
       'ATTEMPT_EXPIRED'
     );
   }
 
+  return finalizeAttempt(attempt, quiz, answers, { autoSubmitReason });
+};
+
+// Urinishning vaqt limiti tugaydigan payt — o'quvchining sinfi uchun targetGrades'dagi
+// timeLimit, bo'lmasa quiz.timeLimit (daqiqada)
+const getAttemptDeadline = async (attempt, quiz) => {
+  const student = await User.findById(attempt.student).select('grade');
+  const limit = getEffectiveTimeLimit(quiz, findMatchingTargetGrade(quiz, student?.grade));
+  return new Date(attempt.startedAt.getTime() + limit * 60 * 1000);
+};
+
+const hasGivenAnswer = (value) =>
+  !(value === undefined || value === null || value === '' || value === -1);
+
+// Vaqti o'tgan urinishni yopadi: vaqt ichida saqlangan javoblar bo'lsa — ular bo'yicha
+// odatdagidek baholanadi (autoSubmitReason 'time'), bo'lmasa 'expired' (0 ball).
+// Ikkala holatda ham submittedAt = vaqt tugagan payt (davomiylik limitdan oshmaydi)
+const closeOverdueAttempt = async (attempt, quiz, deadline) => {
+  const saved = (attempt.draftAnswers ?? [])
+    .filter((a) => hasGivenAnswer(a.givenAnswer))
+    .map((a) => ({ questionId: a.question, givenAnswer: a.givenAnswer }));
+
+  if (saved.length > 0) {
+    await finalizeAttempt(attempt, quiz, saved, { autoSubmitReason: 'time', submittedAt: deadline });
+    return { graded: true };
+  }
+
+  attempt.status = 'expired';
+  attempt.submittedAt = deadline;
+  attempt.autoSubmitReason = 'time';
+  attempt.draftAnswers = [];
+  await attempt.save();
+  return { graded: false };
+};
+
+// Javoblarni baholab urinishni yakunlaydi va o'quvchi/o'qituvchiga xabar yuboradi
+const finalizeAttempt = async (
+  attempt,
+  quiz,
+  answers,
+  { autoSubmitReason = null, submittedAt = new Date() } = {}
+) => {
+  const studentId = attempt.student;
   const questions = await Question.find({ quiz: attempt.quiz });
 
   let totalPoints = 0;
@@ -251,8 +292,9 @@ const submitAttempt = async (attemptId, studentId, answers, { autoSubmitReason =
   attempt.scorePercent = scorePercent;
   attempt.passed = passed;
   attempt.status = hasOpenEnded ? 'submitted' : 'reviewed';
-  attempt.submittedAt = new Date();
+  attempt.submittedAt = submittedAt;
   attempt.autoSubmitReason = autoSubmitReason ?? null;
+  attempt.draftAnswers = [];
 
   const [student, teacher] = await Promise.all([
     User.findById(studentId).select('name grade'),
@@ -320,6 +362,45 @@ const submitAttempt = async (attemptId, studentId, answers, { autoSubmitReason =
   await attempt.save();
 
   return attempt;
+};
+
+// ─────────────────────────────────────────
+// SAVE DRAFT ANSWERS
+// ─────────────────────────────────────────
+// Test davomida belgilangan javoblarni (baholamasdan) saqlaydi — har safar to'liq
+// ro'yxat keladi va eskisini almashtiradi. Vaqt tugagach qabul qilinmaydi.
+const MAX_DRAFT_ANSWERS = 500;
+
+const saveDraftAnswers = async (attemptId, studentId, answers) => {
+  const attempt = await QuizAttempt.findById(attemptId).select('quiz student status startedAt');
+  if (!attempt) throw new ApiError(404, 'Attempt topilmadi');
+  if (attempt.student.toString() !== studentId.toString()) {
+    throw new ApiError(403, 'Bu attempt sizniki emas');
+  }
+  if (attempt.status !== 'in_progress') {
+    throw new ApiError(400, 'Bu attempt allaqachon yakunlangan');
+  }
+
+  const quiz = await Quiz.findById(attempt.quiz).select('timeLimit targetGrades');
+  const deadline = await getAttemptDeadline(attempt, quiz);
+  if (Date.now() > deadline.getTime() + SUBMIT_GRACE_SECONDS * 1000) {
+    throw new ApiError(400, 'Vaqt tugagan — javoblar saqlanmadi', 'ATTEMPT_EXPIRED');
+  }
+
+  const draftAnswers = answers
+    .slice(0, MAX_DRAFT_ANSWERS)
+    .filter((a) => hasGivenAnswer(a.givenAnswer))
+    .map((a) => ({ question: a.questionId, givenAnswer: a.givenAnswer }));
+  const savedAt = new Date();
+
+  // Shu orada yakunlangan bo'lsa (submit/cron) — tegmaymiz
+  const result = await QuizAttempt.updateOne(
+    { _id: attemptId, status: 'in_progress' },
+    { $set: { draftAnswers, draftSavedAt: savedAt } }
+  );
+  if (result.matchedCount === 0) throw new ApiError(400, 'Bu attempt allaqachon yakunlangan');
+
+  return { savedCount: draftAnswers.length, savedAt };
 };
 
 // ─────────────────────────────────────────
@@ -596,11 +677,65 @@ const getPendingReviewsCount = async (teacherId, role) => {
   return QuizAttempt.countDocuments(filter);
 };
 
+// Vaqti o'tib ketgan, lekin hech kim yubormagan urinishlarni yopadi (o'quvchi tabni
+// yopgan, internet uzilgan...). Aks holda ular abadiy 'in_progress' qolib,
+// o'qituvchi natijalarida umuman ko'rinmasdi. Cron (jobs/quizAttemptExpiry.scheduler)
+// chaqiradi. Yopish qoidasi submitAttempt'dagi kech yuborish bilan bir xil
+// (closeOverdueAttempt): vaqt ichida saqlangan javoblar baholanadi, bo'lmasa 'expired'.
+//
+// Frontend taymer 0 bo'lganda javoblarni o'zi yuboradi, backend esa GRACE ichida
+// qabul qiladi — o'sha yuborish bilan to'qnashmaslik uchun qo'shimcha zahira kutiladi
+const EXPIRY_SAFETY_SECONDS = 2 * 60;
+
+const expireOverdueAttempts = async ({ now = new Date() } = {}) => {
+  const candidates = await QuizAttempt.find({ status: 'in_progress' })
+    .select('quiz student startedAt')
+    .populate('quiz', 'timeLimit targetGrades')
+    .populate('student', 'grade')
+    .lean();
+
+  const result = { checked: candidates.length, expired: 0, graded: 0, failed: 0 };
+
+  for (const candidate of candidates) {
+    // Test o'chirilgan bo'lsa limitni bilmaymiz — tegmaymiz
+    if (!candidate.quiz || !candidate.startedAt) continue;
+    const limit = getEffectiveTimeLimit(
+      candidate.quiz,
+      findMatchingTargetGrade(candidate.quiz, candidate.student?.grade)
+    );
+    if (!limit) continue;
+
+    const deadline = new Date(new Date(candidate.startedAt).getTime() + limit * 60 * 1000);
+    const closeAfter = deadline.getTime() + (SUBMIT_GRACE_SECONDS + EXPIRY_SAFETY_SECONDS) * 1000;
+    if (now.getTime() < closeAfter) continue;
+
+    try {
+      // Shu orada o'quvchi yuborgan bo'lsa — tegmaymiz
+      const attempt = await QuizAttempt.findOne({ _id: candidate._id, status: 'in_progress' });
+      if (!attempt) continue;
+      const quiz = await Quiz.findById(attempt.quiz);
+      if (!quiz) continue;
+
+      const { graded } = await closeOverdueAttempt(attempt, quiz, deadline);
+      if (graded) result.graded += 1;
+      else result.expired += 1;
+    } catch (error) {
+      // Bitta urinishdagi xato qolganlarini to'xtatmasin — keyingi safar qayta uriniladi
+      result.failed += 1;
+      console.error(`❌ Urinishni yopib bo'lmadi (${candidate._id}):`, error.message);
+    }
+  }
+
+  return result;
+};
+
 module.exports = {
   formatTeacherResultMessage,
+  expireOverdueAttempts,
   TEACHER_RESULT_TITLE,
   startAttempt,
   submitAttempt,
+  saveDraftAnswers,
   logViolation,
   getMyAttempts,
   getQuizResults,

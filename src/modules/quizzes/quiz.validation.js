@@ -159,7 +159,27 @@ const submitValidation = [
     .withMessage("autoSubmitReason: violations yoki time bo'lishi kerak"),
 ];
 
-const VIOLATION_KINDS = ['tab_hidden', 'window_blur', 'fullscreen_exit'];
+// Test davomida saqlanadigan (baholanmagan) javoblar — bo'sh ro'yxat ham mumkin
+// (o'quvchi javobini olib tashlagan bo'lsa)
+const draftAnswersValidation = [
+  body('answers').isArray({ max: 500 }).withMessage("answers ro'yxat bo'lishi kerak"),
+
+  body('answers.*.questionId')
+    .notEmpty()
+    .withMessage('questionId kiritilishi shart')
+    .bail()
+    .isMongoId()
+    .withMessage("questionId noto'g'ri format"),
+
+  body('answers.*.givenAnswer')
+    .custom((value) => ['number', 'string', 'boolean'].includes(typeof value))
+    .withMessage("givenAnswer son, matn yoki true/false bo'lishi kerak")
+    .bail()
+    .custom((value) => typeof value !== 'string' || value.length <= 10000)
+    .withMessage('Javob juda uzun'),
+];
+
+const VIOLATION_KINDS =['tab_hidden', 'window_blur', 'fullscreen_exit'];
 
 const violationValidation = [
   body('kind')
@@ -186,6 +206,7 @@ module.exports = {
   quizValidation,
   questionValidation,
   submitValidation,
+  draftAnswersValidation,
   violationValidation,
   shareQuizValidation,
 };

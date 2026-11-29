@@ -30,6 +30,19 @@ const submitAttempt = asyncHandler(async (req, res) => {
 });
 
 // ─────────────────────────────────────────
+// PUT /api/v1/quizzes/attempts/:attemptId/answers
+// ─────────────────────────────────────────
+const saveDraftAnswers = asyncHandler(async (req, res) => {
+  const data = await quizAttemptService.saveDraftAnswers(
+    req.params.attemptId,
+    req.user.id,
+    req.body.answers
+  );
+
+  res.status(200).json(new ApiResponse(200, 'Javoblar saqlandi', data));
+});
+
+// ─────────────────────────────────────────
 // POST /api/v1/quizzes/attempts/:attemptId/violations
 // ─────────────────────────────────────────
 const logViolation = asyncHandler(async (req, res) => {
@@ -126,6 +139,7 @@ const getPendingReviewsCount = asyncHandler(async (req, res) => {
 module.exports = {
   startAttempt,
   submitAttempt,
+  saveDraftAnswers,
   logViolation,
   getMyAttempts,
   getQuizResults,
