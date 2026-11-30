@@ -141,8 +141,10 @@ const questionValidation = [
   body('points').optional().isInt({ min: 1 }).withMessage("Ball kamida 1 bo'lishi kerak"),
 ];
 
+// Bo'sh ro'yxat ham mumkin: o'quvchi hech narsa belgilamay yakunlashi mumkin —
+// javobsiz savollar 0 ball bilan baholanadi
 const submitValidation = [
-  body('answers').isArray({ min: 1 }).withMessage("Kamida 1 ta javob bo'lishi kerak"),
+  body('answers').isArray({ max: 500 }).withMessage("answers ro'yxat bo'lishi kerak"),
 
   body('answers.*.questionId')
     .notEmpty()
@@ -151,7 +153,15 @@ const submitValidation = [
     .isMongoId()
     .withMessage("questionId noto'g'ri format"),
 
-  body('answers.*.givenAnswer').notEmpty().withMessage('givenAnswer kiritilishi shart'),
+  // Bo'sh qiymat ('' / -1 / null) — "javob berilmagan" deb qabul qilinadi (servisda tashlanadi)
+  body('answers.*.givenAnswer')
+    .custom(
+      (value) => value === null || ['number', 'string', 'boolean'].includes(typeof value)
+    )
+    .withMessage("givenAnswer son, matn yoki true/false bo'lishi kerak")
+    .bail()
+    .custom((value) => typeof value !== 'string' || value.length <= 10000)
+    .withMessage('Javob juda uzun'),
 
   body('autoSubmitReason')
     .optional({ values: 'null' })

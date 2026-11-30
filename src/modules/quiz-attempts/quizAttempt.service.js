@@ -201,7 +201,9 @@ const submitAttempt = async (attemptId, studentId, answers, { autoSubmitReason =
     );
   }
 
-  return finalizeAttempt(attempt, quiz, answers, { autoSubmitReason });
+  // Bo'sh javoblar ('' / -1 / null) javob berilmagan deb hisoblanadi
+  const given = (answers ?? []).filter((a) => hasGivenAnswer(a.givenAnswer));
+  return finalizeAttempt(attempt, quiz, given, { autoSubmitReason });
 };
 
 // Urinishning vaqt limiti tugaydigan payt — o'quvchining sinfi uchun targetGrades'dagi
