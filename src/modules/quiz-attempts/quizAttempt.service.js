@@ -471,6 +471,22 @@ const getMyAttempts = async (quizId, studentId) => {
   };
 };
 
+// O'chirilgan o'quvchi populate'da null bo'lib qoladi va ID'si yo'qoladi.
+// ID'ni qaytarib qo'yamiz — frontend bitta o'quvchining urinishlarini
+// guruhlay olsin va attempt.student._id kabi joylar yiqilmasin.
+const populateStudentKeepingId = async (docs, select) => {
+  const list = (Array.isArray(docs) ? docs : [docs]).filter(Boolean);
+  const ids = list.map((doc) => doc.student);
+  await QuizAttempt.populate(list, { path: 'student', select });
+  list.forEach((doc, i) => {
+    if (!doc.student && ids[i]) doc.student = ids[i];
+  });
+  return docs;
+};
+
+// Populate qilingan yoki qilinmagan student maydonidan ID
+const studentIdOf = (attempt) => attempt.student?._id ?? attempt.student;
+
 // ─────────────────────────────────────────
 // GET ALL RESULTS (teacher / admin)
 // ─────────────────────────────────────────
@@ -488,11 +504,9 @@ const getQuizResults = async (quizId, teacherId, role) => {
   const attempts = await QuizAttempt.find({
     quiz: quizId,
     status: { $in: ['submitted', 'reviewed', 'expired'] },
-  })
-    .populate('student', 'name phone grade')
-    .sort({ createdAt: -1 });
+  }).sort({ createdAt: -1 });
 
-  return attempts;
+  return populateStudentKeepingId(attempts, 'name phone grade');
 };
 
 // ─────────────────────────────────────────
@@ -582,13 +596,15 @@ const reviewOpenEnded = async (attemptId, teacherId, reviewedAnswers, { fromBot 
 
 // quizAttempt.service.js ga qo'shish
 const getAttemptById = async (attemptId, userId, role) => {
-  const attempt = await QuizAttempt.findById(attemptId)
-    .populate('student', 'name phone grade')
-    .populate('answers.question', 'text type points');
+  const attempt = await QuizAttempt.findById(attemptId).populate(
+    'answers.question',
+    'text type points'
+  );
 
   if (!attempt) throw new ApiError(404, 'Attempt topilmadi');
+  await populateStudentKeepingId(attempt, 'name phone grade');
 
-  const isOwner = attempt.student._id.toString() === userId.toString();
+  const isOwner = String(studentIdOf(attempt)) === String(userId);
   const isTeacher = ['teacher', 'admin', 'superadmin'].includes(role);
 
   if (!isOwner && !isTeacher) {
@@ -656,7 +672,6 @@ const getPendingReviews = async ({ quizId, page, limit }, teacherId, role) => {
 
   const [items, total] = await Promise.all([
     QuizAttempt.find(filter)
-      .populate('student', 'name grade avatar')
       .populate('quiz', 'title')
       .sort({ submittedAt: 1 })
       .skip(skip)
@@ -664,6 +679,7 @@ const getPendingReviews = async ({ quizId, page, limit }, teacherId, role) => {
     QuizAttempt.countDocuments(filter),
   ]);
 
+  await populateStudentKeepingId(items, 'name grade avatar');
   return { items, total };
 };
 

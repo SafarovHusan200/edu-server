@@ -314,6 +314,44 @@ describe('Quiz attempts', () => {
     expect(res.status).toBe(403);
   });
 
+  test('o\'chirilgan o\'quvchining urinishlarida student ID saqlanadi va attempt ochiladi', async () => {
+    const User = require('../src/modules/users/user.model');
+    const { user: teacher, token: teacherToken } = await createUser({ role: 'teacher' });
+    const { user: student } = await createUser({ role: 'student' });
+    const { quiz } = await setupQuiz(teacher._id, { maxAttempts: 2 });
+
+    const attempts = await QuizAttempt.create(
+      [1, 2].map((attemptNumber) => ({
+        quiz: quiz._id,
+        student: student._id,
+        attemptNumber,
+        status: 'reviewed',
+        startedAt: new Date(),
+        submittedAt: new Date(),
+      }))
+    );
+    const attemptIds = attempts.map((a) => a._id.toString());
+
+    await User.deleteOne({ _id: student._id });
+
+    const resultsRes = await request(app)
+      .get(`/api/v1/quizzes/${quiz._id}/results`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(resultsRes.status).toBe(200);
+    const results = resultsRes.body.data.attempts ?? resultsRes.body.data;
+    expect(results).toHaveLength(2);
+    for (const attempt of results) {
+      expect(attempt.student).toBe(student._id.toString());
+    }
+
+    const attemptRes = await request(app)
+      .get(`/api/v1/quizzes/attempts/${attemptIds[0]}`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(attemptRes.status).toBe(200);
+    const attempt = attemptRes.body.data.attempt ?? attemptRes.body.data;
+    expect(attempt.student).toBe(student._id.toString());
+  });
+
   test('egasi yoki boshqa student attemptni ko\'rolmaydi, lekin admin ko\'ra oladi', async () => {
     const { user: teacher } = await createUser({ role: 'teacher' });
     const { token: studentToken } = await createUser({ role: 'student' });
