@@ -455,8 +455,11 @@ const getStatusByInvoiceId = async (invoiceId, userId, role) => {
       return await reconcileWithGateway(payment);
     } catch (err) {
       // Multicard vaqtincha javob bermasa ham, foydalanuvchiga oxirgi ma'lum
-      // holatni qaytaramiz — bu so'rovni butunlay muvaffaqiyatsiz qilib qo'ymaydi
-      console.error('⚠️ Multicard status reconciliation xatosi:', err.message);
+      // holatni qaytaramiz — bu so'rovni butunlay muvaffaqiyatsiz qilib qo'ymaydi.
+      // TRANS_NOT_READY — to'lanmagan/yopilgan invoys, nosozlik emas
+      if (err.gatewayCode !== multicardService.TRANS_NOT_READY) {
+        console.error('⚠️ Multicard status reconciliation xatosi:', err.message);
+      }
     }
   }
 
@@ -502,8 +505,13 @@ const reconcileWithGateway = async (payment) => {
 // DRAFT_EXPIRE_MINUTES'dan eski har bir draft avval Multicard'da tekshiriladi:
 //  - aslida to'langan bo'lsa (callback yo'qolgan) → 'success', natija beriladi;
 //  - to'lov jarayonida bo'lsa (progress/billing/hold) → tegilmaydi;
-//  - hali ham to'lanmagan bo'lsa → 'expired' (yozuv o'chirilmaydi).
-// Multicard javob bermasa — draft o'zgarishsiz qoladi, keyingi safar qayta tekshiriladi.
+//  - hali ham to'lanmagan bo'lsa → 'expired' (yozuv o'chirilmaydi);
+//  - Multicard ERROR_TRANS_NOT_READY qaytarsa (to'lov urinishi bo'lmagan, invoys Multicard
+//    tomonida yopilgan) → ham 'expired'. Oldin bu xato hisoblanib, draft har safar abadiy
+//    qayta tekshirilardi va eng eskilari batch'ni egallab, yangi draftlar navbatda qolardi.
+//    'expired' qaytariladigan holat: kechikkan success callback baribir qo'llanadi
+//    (applyStatusUpdate faqat 'success'ni himoya qiladi).
+// Boshqa xatoda (Multicard javob bermasa) draft o'zgarishsiz qoladi, keyingi safar qayta tekshiriladi.
 // ─────────────────────────────────────────
 const expireStaleDrafts = async ({ dryRun = false, olderThanMinutes = DRAFT_EXPIRE_MINUTES, batch = DRAFT_CLEANUP_BATCH } = {}) => {
   const cutoff = new Date(Date.now() - olderThanMinutes * 60 * 1000);
@@ -520,9 +528,12 @@ const expireStaleDrafts = async ({ dryRun = false, olderThanMinutes = DRAFT_EXPI
       try {
         current = dryRun ? draft : await reconcileWithGateway(draft);
       } catch (err) {
-        result.failed += 1;
-        console.error(`⚠️ Draft tekshirib bo'lmadi (${draft.invoiceId}):`, err.message);
-        continue;
+        if (err.gatewayCode !== multicardService.TRANS_NOT_READY) {
+          result.failed += 1;
+          console.error(`⚠️ Draft tekshirib bo'lmadi (${draft.invoiceId}):`, err.message);
+          continue;
+        }
+        // To'lanmagan va Multicard'da yopilgan — pastda 'expired' qilinadi
       }
     }
 

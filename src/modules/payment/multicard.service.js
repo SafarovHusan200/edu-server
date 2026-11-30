@@ -21,15 +21,26 @@ const http = axios.create({
 let cachedToken = null;
 let tokenExpiresAt = 0; // Date.now() bilan solishtiriladigan millisekund
 
-// Multicard javobidagi xatoni birxil ko'rinishga keltirib, logga yozamiz
+// GET /payment/invoice/:uuid shu kodni to'lov urinishi bo'lmagan va Multicard tomonida
+// yopilgan (muddati o'tgan) invoys uchun qaytaradi: "Транзакция завершена или не готова".
+// Bu nosozlik emas, kutilgan holat, shuning uchun logga xato sifatida yozilmaydi.
+const TRANS_NOT_READY = 'ERROR_TRANS_NOT_READY';
+
+// Multicard javobidagi xatoni birxil ko'rinishga keltirib, logga yozamiz.
+// Multicard kodi error.gatewayCode'da saqlanadi — chaqiruvchi aniq holatni ajrata olishi
+// uchun (ApiError.code'ga emas: u API javobiga chiqadi, bu esa ichki ma'lumot)
 const handleMulticardError = (error, action) => {
   const responseData = error.response?.data;
   const code = responseData?.error?.code || 'UNKNOWN';
   const details = responseData?.error?.details || error.message;
 
-  console.error(`❌ Multicard xatosi [${action}]:`, { code, details });
+  if (code !== TRANS_NOT_READY) {
+    console.error(`❌ Multicard xatosi [${action}]:`, { code, details });
+  }
 
-  throw new ApiError(502, `To'lov tizimida xatolik: ${details}`);
+  const apiError = new ApiError(502, `To'lov tizimida xatolik: ${details}`);
+  apiError.gatewayCode = code;
+  throw apiError;
 };
 
 // ─────────────────────────────────────────
@@ -122,6 +133,7 @@ const getInvoiceStatus = async (uuid) => {
 };
 
 module.exports = {
+  TRANS_NOT_READY,
   getToken,
   createInvoice,
   getInvoiceStatus,
