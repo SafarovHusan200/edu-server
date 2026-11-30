@@ -21,31 +21,42 @@ const definition = {
   },
   servers: [
     { url: `http://localhost:${PORT}/api/v1`, description: 'Local server' },
-    { url: 'https://server.maktab16.uz/api/v1', description: 'Production server' },
+    { url: 'https://edu-server.husandev.uz/api/v1', description: 'Production server' },
     { url: 'https://edu-server.husandev.uz/api/v1', description: 'Production server (Contabo)' },
   ],
   tags: [
     { name: 'Auth', description: "Ro'yxatdan o'tish, kirish, Telegram orqali autentifikatsiya" },
-    { name: 'Users', description: "Foydalanuvchi profili va admin boshqaruvi" },
+    { name: 'Users', description: 'Foydalanuvchi profili va admin boshqaruvi' },
     { name: 'Categories', description: 'Kurs kategoriyalari' },
     { name: 'BookCategories', description: 'Kitob kategoriyalari' },
-    { name: 'Books', description: "Kutubxona (bepul kitoblar)" },
+    { name: 'Books', description: 'Kutubxona (bepul kitoblar)' },
     { name: 'Courses', description: 'Kurslar' },
     { name: 'Lessons', description: 'Darslar' },
-    { name: 'Enrollment', description: "Kursga yozilish" },
+    { name: 'Enrollment', description: 'Kursga yozilish' },
     { name: 'Reviews', description: 'Kurs sharhlari' },
     { name: 'Notifications', description: 'Bildirishnomalar' },
-    { name: 'Quizzes', description: "Testlar, savollar va urinishlar" },
+    { name: 'Quizzes', description: 'Testlar, savollar va urinishlar' },
     { name: 'Payment', description: "To'lovlar (Multicard)" },
     { name: 'Rewards', description: "Sovg'alar do'koni va almashtirishlar" },
     { name: 'Certificates', description: 'Sertifikatlar' },
     { name: 'Stats', description: "Statistika (o'qituvchi)" },
     { name: 'PromoCodes', description: 'Promokodlar' },
-    { name: 'DailySpin', description: "Kunlik barabon (savol-javob orqali diamond yutish, streak)" },
-    { name: 'SpinQuestions', description: "Kunlik barabon savollari banki (admin boshqaruvi)" },
-    { name: 'Media', description: "Himoyalangan dars video/material fayllari (imzolangan havola)" },
-    { name: 'LiveQuiz', description: "Jonli viktorina (doska): savollar to'plami, PIN, natijalar. O'yinning o'zi — Socket.IO /live-quiz" },
-    { name: 'BoardLessons', description: "Super-ustoz → Interaktiv dars (doska): slaydlar va mashqlar. Kurs darslari (Lessons) bilan aloqasi yo'q" },
+    {
+      name: 'DailySpin',
+      description: 'Kunlik barabon (savol-javob orqali diamond yutish, streak)',
+    },
+    { name: 'SpinQuestions', description: 'Kunlik barabon savollari banki (admin boshqaruvi)' },
+    { name: 'Media', description: 'Himoyalangan dars video/material fayllari (imzolangan havola)' },
+    {
+      name: 'LiveQuiz',
+      description:
+        "Jonli viktorina (doska): savollar to'plami, PIN, natijalar. O'yinning o'zi — Socket.IO /live-quiz",
+    },
+    {
+      name: 'BoardLessons',
+      description:
+        "Super-ustoz → Interaktiv dars (doska): slaydlar va mashqlar. Kurs darslari (Lessons) bilan aloqasi yo'q",
+    },
   ],
   components: {
     securitySchemes: {
@@ -53,7 +64,8 @@ const definition = {
         type: 'http',
         scheme: 'bearer',
         bearerFormat: 'JWT',
-        description: "`Authorization: Bearer <token>` header orqali yuboriladi. Token `/auth/login` yoki `/auth/register` javobida qaytadi.",
+        description:
+          '`Authorization: Bearer <token>` header orqali yuboriladi. Token `/auth/login` yoki `/auth/register` javobida qaytadi.',
       },
     },
     schemas: {
@@ -116,13 +128,14 @@ const definition = {
             type: 'string',
             format: 'date-time',
             nullable: true,
-            description: "Premium tugash sanasi — shu sana o'tsa authenticate/login vaqtida avtomatik tarif='standart'ga qaytariladi",
+            description:
+              "Premium tugash sanasi — shu sana o'tsa authenticate/login vaqtida avtomatik tarif='standart'ga qaytariladi",
           },
           isVerified: { type: 'boolean' },
           verifiedBy: {
             type: 'object',
             nullable: true,
-            description: "Tasdiqlagan admin/superadmin (populate qilingan)",
+            description: 'Tasdiqlagan admin/superadmin (populate qilingan)',
             properties: {
               _id: idProp,
               name: { type: 'string' },
@@ -200,8 +213,16 @@ const definition = {
           isPublished: { type: 'boolean' },
           ratingAvg: { type: 'number' },
           ratingCount: { type: 'integer' },
-          lessonsCount: { type: 'integer', description: "Darslar soni — GET /courses, GET /courses/{id} va GET /enrollment/my|{id} (course) javoblarida bo'ladi" },
-          studentsCount: { type: 'integer', description: "Yozilganlar soni (bekor qilinganlar hisobga olinmaydi) — GET /courses va GET /courses/{id} javoblarida bo'ladi" },
+          lessonsCount: {
+            type: 'integer',
+            description:
+              "Darslar soni — GET /courses, GET /courses/{id} va GET /enrollment/my|{id} (course) javoblarida bo'ladi",
+          },
+          studentsCount: {
+            type: 'integer',
+            description:
+              "Yozilganlar soni (bekor qilinganlar hisobga olinmaydi) — GET /courses va GET /courses/{id} javoblarida bo'ladi",
+          },
           ...timestamps,
         },
       },
@@ -213,15 +234,28 @@ const definition = {
           title: { type: 'string' },
           description: { type: 'string' },
           content: { type: 'string' },
-          videoUrl: { type: 'string', nullable: true, description: "faqat videoStatus 'ready' bo'lmaganda (none/processing/failed) qaytadi" },
-          videoStatus: { type: 'string', enum: ['none', 'processing', 'ready', 'failed'], description: "o'zimiz yuklagan mp4 HLS'ga o'tkazilgan holati" },
+          videoUrl: {
+            type: 'string',
+            nullable: true,
+            description: "faqat videoStatus 'ready' bo'lmaganda (none/processing/failed) qaytadi",
+          },
+          videoStatus: {
+            type: 'string',
+            enum: ['none', 'processing', 'ready', 'failed'],
+            description: "o'zimiz yuklagan mp4 HLS'ga o'tkazilgan holati",
+          },
           video: {
             type: 'object',
             nullable: true,
             description: "faqat videoStatus='ready' bo'lsa qaytadi",
             properties: { type: { type: 'string', enum: ['hls'] }, url: { type: 'string' } },
           },
-          watermark: { type: 'string', nullable: true, description: "ko'rayotgan foydalanuvchining ismi, video ustiga overlay sifatida chiqariladi" },
+          watermark: {
+            type: 'string',
+            nullable: true,
+            description:
+              "ko'rayotgan foydalanuvchining ismi, video ustiga overlay sifatida chiqariladi",
+          },
           attachments: { type: 'array', items: { type: 'string' } },
           order: { type: 'integer' },
           durationMinutes: { type: 'integer', nullable: true },
@@ -247,7 +281,13 @@ const definition = {
             },
           },
           enrolledAt: { type: 'string', format: 'date-time' },
-          progress: { type: 'integer', minimum: 0, maximum: 100, description: "completedLessons.length / kursdagi darslar soni * 100, har /lessons/:id/complete'da qayta hisoblanadi" },
+          progress: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 100,
+            description:
+              "completedLessons.length / kursdagi darslar soni * 100, har /lessons/:id/complete'da qayta hisoblanadi",
+          },
           ...timestamps,
         },
       },
@@ -267,7 +307,10 @@ const definition = {
         properties: {
           _id: idProp,
           user: idProp,
-          type: { type: 'string', enum: ['payment', 'enrollment', 'quiz', 'lesson', 'reward', 'system'] },
+          type: {
+            type: 'string',
+            enum: ['payment', 'enrollment', 'quiz', 'lesson', 'reward', 'system'],
+          },
           title: { type: 'string' },
           message: { type: 'string' },
           isRead: { type: 'boolean' },
@@ -288,36 +331,66 @@ const definition = {
           maxAttempts: {
             type: 'integer',
             minimum: 1,
-            description: "Standart (fallback) qiymat — targetGrades'da alohida override qilinmagan sinflar uchun. Haqiqiy limit uchun targetGrades[].effectiveMaxAttempts'ga qarang",
+            description:
+              "Standart (fallback) qiymat — targetGrades'da alohida override qilinmagan sinflar uchun. Haqiqiy limit uchun targetGrades[].effectiveMaxAttempts'ga qarang",
           },
           timeLimit: {
             type: 'integer',
-            description: "Standart (fallback) qiymat (daqiqada) — targetGrades'da alohida override qilinmagan sinflar uchun. Haqiqiysi uchun targetGrades[].effectiveTimeLimit'ga qarang",
+            description:
+              "Standart (fallback) qiymat (daqiqada) — targetGrades'da alohida override qilinmagan sinflar uchun. Haqiqiysi uchun targetGrades[].effectiveTimeLimit'ga qarang",
           },
           targetGrades: {
             type: 'array',
-            description: "Quiz yechishi mumkin bo'lgan sinflar (bir nechtasi bo'lishi mumkin, masalan 3-A, 3-B, 4-A). Har birining o'z availableFrom/availableUntil, maxAttempts, timeLimit override'i bo'lishi mumkin.",
+            description:
+              "Quiz yechishi mumkin bo'lgan sinflar (bir nechtasi bo'lishi mumkin, masalan 3-A, 3-B, 4-A). Har birining o'z availableFrom/availableUntil, maxAttempts, timeLimit override'i bo'lishi mumkin.",
             items: {
               type: 'object',
               properties: {
                 number: { type: 'integer', minimum: 1, maximum: 11 },
-                letter: { type: 'string', enum: ['A', 'B', 'V', 'C', 'D', 'E', 'F'], nullable: true, description: "null — shu raqamdagi barcha parallel sinflar" },
-                availableFrom: { type: 'string', format: 'date-time', nullable: true, description: "Shu sinf uchun alohida boshlanish vaqti" },
+                letter: {
+                  type: 'string',
+                  enum: ['A', 'B', 'V', 'C', 'D', 'E', 'F'],
+                  nullable: true,
+                  description: 'null — shu raqamdagi barcha parallel sinflar',
+                },
+                availableFrom: {
+                  type: 'string',
+                  format: 'date-time',
+                  nullable: true,
+                  description: 'Shu sinf uchun alohida boshlanish vaqti',
+                },
                 availableUntil: { type: 'string', format: 'date-time', nullable: true },
-                maxAttempts: { type: 'integer', nullable: true, description: "Shu sinf uchun alohida urinishlar soni (bo'sh — quiz.maxAttempts ishlaydi)" },
-                timeLimit: { type: 'integer', nullable: true, description: "Shu sinf uchun alohida ishlash vaqti, daqiqada (bo'sh — quiz.timeLimit ishlaydi)" },
+                maxAttempts: {
+                  type: 'integer',
+                  nullable: true,
+                  description:
+                    "Shu sinf uchun alohida urinishlar soni (bo'sh — quiz.maxAttempts ishlaydi)",
+                },
+                timeLimit: {
+                  type: 'integer',
+                  nullable: true,
+                  description:
+                    "Shu sinf uchun alohida ishlash vaqti, daqiqada (bo'sh — quiz.timeLimit ishlaydi)",
+                },
                 effectiveMaxAttempts: {
                   type: 'integer',
-                  description: "Haqiqiy ruxsat etilgan urinishlar soni (standart tarif — har doim 1, premium — so'ralgan qiymat). Faqat GET javoblarida hisoblanib qo'shiladi.",
+                  description:
+                    "Haqiqiy ruxsat etilgan urinishlar soni (standart tarif — har doim 1, premium — so'ralgan qiymat). Faqat GET javoblarida hisoblanib qo'shiladi.",
                 },
                 effectiveTimeLimit: {
                   type: 'integer',
-                  description: "Shu sinf uchun haqiqiy ishlash vaqti, daqiqada. Faqat GET javoblarida hisoblanib qo'shiladi.",
+                  description:
+                    "Shu sinf uchun haqiqiy ishlash vaqti, daqiqada. Faqat GET javoblarida hisoblanib qo'shiladi.",
                 },
               },
             },
           },
-          availableFrom: { type: 'string', format: 'date-time', nullable: true, description: "targetGrades'da alohida ko'rsatilmagan sinflar uchun umumiy standart" },
+          availableFrom: {
+            type: 'string',
+            format: 'date-time',
+            nullable: true,
+            description: "targetGrades'da alohida ko'rsatilmagan sinflar uchun umumiy standart",
+          },
           availableUntil: { type: 'string', format: 'date-time', nullable: true },
           isActive: { type: 'boolean' },
           ...timestamps,
@@ -339,7 +412,8 @@ const definition = {
           type: { type: 'string', enum: ['multiple_choice', 'true_false', 'open_ended'] },
           options: { type: 'array', items: { $ref: '#/components/schemas/QuestionOption' } },
           correctAnswer: {
-            description: "multiple_choice → variant indeksi (0..n), true_false → true/false, open_ended → null",
+            description:
+              'multiple_choice → variant indeksi (0..n), true_false → true/false, open_ended → null',
             nullable: true,
           },
           sampleAnswer: { type: 'string', nullable: true },
@@ -384,18 +458,33 @@ const definition = {
           _id: idProp,
           user: idProp,
           invoiceId: { type: 'string' },
-          method: { type: 'string', enum: ['multicard', 'balance'], description: "To'lov qanday amalga oshirilgani" },
-          paymentMethod: { type: 'string', enum: ['card', 'balance'], description: "`method`ning soddalashtirilgan ko'rinishi — faqat GET /payment/my va GET /payment javoblarida qo'shiladi" },
+          method: {
+            type: 'string',
+            enum: ['multicard', 'balance'],
+            description: "To'lov qanday amalga oshirilgani",
+          },
+          paymentMethod: {
+            type: 'string',
+            enum: ['card', 'balance'],
+            description:
+              "`method`ning soddalashtirilgan ko'rinishi — faqat GET /payment/my va GET /payment javoblarida qo'shiladi",
+          },
           amount: { type: 'integer', description: 'Tiyinda' },
           purpose: { type: 'string', enum: ['wallet', 'course', 'premium', 'donation'] },
-          plan: { type: 'string', enum: ['30d', '90d', '180d', '365d'], nullable: true, description: "purpose='premium' bo'lganda tanlangan reja" },
+          plan: {
+            type: 'string',
+            enum: ['30d', '90d', '180d', '365d'],
+            nullable: true,
+            description: "purpose='premium' bo'lganda tanlangan reja",
+          },
           course: { ...idProp, nullable: true },
           promoCode: { ...idProp, nullable: true },
           discountPercent: { type: 'number', nullable: true },
           status: {
             type: 'string',
             enum: ['draft', 'progress', 'billing', 'hold', 'success', 'error', 'revert', 'expired'],
-            description: "'expired' — to'lanmay qolgan draft (Multicard'da tekshirilgan), yozuv o'chirilmaydi",
+            description:
+              "'expired' — to'lanmay qolgan draft (Multicard'da tekshirilgan), yozuv o'chirilmaydi",
           },
           receiptUrl: { type: 'string', nullable: true },
           paymentTime: { type: 'string', format: 'date-time', nullable: true },
@@ -421,7 +510,13 @@ const definition = {
         properties: {
           _id: idProp,
           category: { type: 'string', enum: ['knowledge', 'logic'] },
-          grade: { type: 'integer', minimum: 1, maximum: 11, nullable: true, description: "category='logic' bo'lsa null" },
+          grade: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 11,
+            nullable: true,
+            description: "category='logic' bo'lsa null",
+          },
           question: { type: 'string' },
           options: { type: 'array', items: { type: 'string' }, minItems: 4, maxItems: 4 },
           correctIndex: { type: 'integer', minimum: 0, maximum: 3 },
@@ -440,14 +535,22 @@ const definition = {
           cost: { type: 'integer', description: 'Diamonddagi narxi' },
           stock: { type: 'integer', nullable: true, description: 'null = cheksiz' },
           isActive: { type: 'boolean' },
-          premiumOnly: { type: 'boolean', description: "true bo'lsa faqat premium studentlar almashtira oladi" },
-          order: { type: 'integer', description: "Katalogdagi o'rni (admin PATCH /rewards/reorder bilan belgilaydi). Kichigi oldinda; teng bo'lsa — yangisi oldinda" },
+          premiumOnly: {
+            type: 'boolean',
+            description: "true bo'lsa faqat premium studentlar almashtira oladi",
+          },
+          order: {
+            type: 'integer',
+            description:
+              "Katalogdagi o'rni (admin PATCH /rewards/reorder bilan belgilaydi). Kichigi oldinda; teng bo'lsa — yangisi oldinda",
+          },
           ...timestamps,
         },
       },
       RewardRedemption: {
         type: 'object',
-        description: "Bosqichlar: pending → approved → delivered (yoki pending/approved → rejected)",
+        description:
+          'Bosqichlar: pending → approved → delivered (yoki pending/approved → rejected)',
         properties: {
           _id: idProp,
           student: { oneOf: [idProp, { $ref: '#/components/schemas/User' }] },
@@ -513,10 +616,7 @@ const definition = {
 
 const options = {
   definition,
-  apis: [
-    './src/modules/**/*.routes.js',
-    './src/routes/*.js',
-  ],
+  apis: ['./src/modules/**/*.routes.js', './src/routes/*.js'],
 };
 
 module.exports = swaggerJsdoc(options);

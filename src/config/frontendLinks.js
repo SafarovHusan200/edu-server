@@ -10,7 +10,7 @@ const FRONTEND_URL = process.env.FRONTEND_URL || 'https://edu-platform.uz';
 
 // Backend o'zi joylashgan manzil — /uploads ostidagi statik fayllarga (masalan
 // sertifikat PDF'iga) to'g'ridan-to'g'ri havola qurish uchun (frontend orqali emas)
-const BACKEND_URL = process.env.BACKEND_URL || 'https://server.maktab16.uz';
+const BACKEND_URL = process.env.BACKEND_URL || 'https://edu-server.husandev.uz';
 
 const frontendLinks = {
   login: (code) => `${FRONTEND_URL}/login?tg_code=${code}`,
@@ -34,10 +34,12 @@ const frontendLinks = {
   certificatePdf: (pdfPath) => `${BACKEND_URL}${pdfPath}`,
 
   // Ikkalasi ham shart — faqat attemptId yetarli emas
-  quizAttemptResult: (quizId, attemptId) => `${FRONTEND_URL}/student/quizzes/${quizId}/attempts/${attemptId}`,
+  quizAttemptResult: (quizId, attemptId) =>
+    `${FRONTEND_URL}/student/quizzes/${quizId}/attempts/${attemptId}`,
   teacherQuizResults: (quizId) => `${FRONTEND_URL}/teacher/quizzes/${quizId}/results`,
   // "review" prefiksi yo'q — natijalar sahifasining o'zida, attemptId qo'shimcha segment sifatida
-  reviewOpenEnded: (quizId, attemptId) => `${FRONTEND_URL}/teacher/quizzes/${quizId}/results/${attemptId}`,
+  reviewOpenEnded: (quizId, attemptId) =>
+    `${FRONTEND_URL}/teacher/quizzes/${quizId}/results/${attemptId}`,
 
   adminPendingUsers: () => `${FRONTEND_URL}/admin/users?tab=unverified`,
 
