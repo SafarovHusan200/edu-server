@@ -40,25 +40,38 @@ const buildOtpKeyboard = ({ linkToken }) => ({
   ],
 });
 
-// O'qituvchi/admin uchun Mini App va brauzerda ochish tugmalari (aks holda undefined)
-const miniAppMarkup = (user) =>
-  canUseMiniApp(user) && isHttps(MINI_APP_URL)
-    ? { inline_keyboard: [[buildOpenButton()], [buildBrowserButton()]] }
-    : undefined;
+const hasMiniApp = (user) => canUseMiniApp(user) && isHttps(MINI_APP_URL);
 
-// Faqat saytni brauzerda ochish tugmasi (Mini App'ga ruxsati yo'qlar uchun)
-const browserMarkup = () => ({ inline_keyboard: [[buildBrowserButton()]] });
+// "Ilovani ochish" xabari: yangi kirish kodi bilan. Brauzer tugmasi tg_code'li login
+// havolasini ochadi — sayt shu kod bilan avtomatik kiritadi. Mini App tugmasi faqat
+// o'qituvchi/admin uchun. Kod 3 daqiqa amal qiladi — "Kodni yangilash" shu xabarni yangilaydi.
+const buildAppMessage = async (telegramId, user) => {
+  const otp = await issueLoginOtp(telegramId);
+  const miniApp = hasMiniApp(user);
 
-// Menyu tugmasini rolga moslab, o'qituvchi/admin'ga Mini App'ni ochish tugmasini yuboradi
+  const intro = miniApp
+    ? "📱 Baholash, testlar va boshqaruv endi Telegram'ning o'zida — pastdagi «Ilova» tugmasi yoki quyidagi tugmalar orqali oching (Mini App yoki brauzerda):"
+    : '🌐 Saytni brauzerda ochish uchun quyidagi tugmani bosing:';
+
+  const text =
+    `${intro}\n\n` +
+    `🔐 <b>Tizimga kirish kodi: <code>${otp.code}</code></b>\n` +
+    `⏳ Amal qilish muddati: 3 daqiqa`;
+
+  const rows = [];
+  if (miniApp) rows.push([buildOpenButton()]);
+  rows.push([buildBrowserButton(`/login?tg_code=${otp.linkToken}`)]);
+  rows.push([{ text: '🔄 Kodni yangilash', callback_data: 'refresh_app_otp' }]);
+
+  return { text, options: { parse_mode: 'HTML', reply_markup: { inline_keyboard: rows } } };
+};
+
+// Menyu tugmasini rolga moslab, o'qituvchi/admin'ga Mini App + brauzer (kirish kodi bilan) tugmalarini yuboradi
 const offerMiniApp = async (telegramId, user) => {
   syncMiniAppMenu({ ...user, telegramId });
-  const markup = miniAppMarkup(user);
-  if (!markup) return;
-  await bot.sendMessage(
-    telegramId,
-    "📱 Baholash, testlar va boshqaruv endi Telegram'ning o'zida — pastdagi «Ilova» tugmasi yoki quyidagi tugmalar orqali oching (Mini App yoki brauzerda):",
-    { reply_markup: markup }
-  );
+  if (!hasMiniApp(user)) return;
+  const { text, options } = await buildAppMessage(telegramId, user);
+  await bot.sendMessage(telegramId, text, options);
 };
 
 const otpMessageText = ({ code, linkToken }) =>
@@ -235,7 +248,7 @@ bot.on('callback_query', async (query) => {
   const data = query.data;
 
   // "Kodni yangilash" — registratsiya state'idan mustaqil, shuning uchun eng boshda tekshiriladi
-  if (data === 'refresh_otp') {
+  if (data === 'refresh_otp' || data === 'refresh_app_otp') {
     try {
       const user = await User.findOne({ telegramId });
 
@@ -254,14 +267,20 @@ bot.on('callback_query', async (query) => {
         });
       }
 
-      const otp = await issueLoginOtp(telegramId);
+      const target = { chat_id: telegramId, message_id: query.message.message_id };
 
-      await bot.editMessageText(otpMessageText(otp), {
-        chat_id: telegramId,
-        message_id: query.message.message_id,
-        parse_mode: 'HTML',
-        reply_markup: buildOtpKeyboard(otp),
-      });
+      if (data === 'refresh_app_otp') {
+        // Mini App/brauzer xabari — o'sha ko'rinishda, yangi kod bilan qayta chiziladi
+        const { text, options } = await buildAppMessage(telegramId, user);
+        await bot.editMessageText(text, { ...target, ...options });
+      } else {
+        const otp = await issueLoginOtp(telegramId);
+        await bot.editMessageText(otpMessageText(otp), {
+          ...target,
+          parse_mode: 'HTML',
+          reply_markup: buildOtpKeyboard(otp),
+        });
+      }
       bot.answerCallbackQuery(query.id, { text: 'Yangi kod yuborildi ✅' });
     } catch (error) {
       console.error('OTP yangilash xatosi:', error.message);
@@ -681,27 +700,14 @@ bot.onText(/^\/app(?:@\w+)?$/, async (msg) => {
       return bot.sendMessage(telegramId, 'Kechirasiz, profilingiz bloklangan.');
     }
 
-    if (!canUseMiniApp(user)) {
-      return bot.sendMessage(
-        telegramId,
-        !user.isVerified
-          ? 'Hisobingiz hali administrator tomonidan tasdiqlanmagan.'
-          : "Mini ilova hozircha faqat o'qituvchi va adminlar uchun. Saytni brauzerda oching (kirish kodi: /login):",
-        user.isVerified ? { reply_markup: browserMarkup() } : undefined
-      );
+    if (!user.isVerified) {
+      return bot.sendMessage(telegramId, 'Hisobingiz hali administrator tomonidan tasdiqlanmagan.');
     }
 
-    const markup = miniAppMarkup(user);
-    if (!markup) {
-      return bot.sendMessage(
-        telegramId,
-        'Mini ilova hozircha sozlanmagan. Saytni brauzerda oching (kirish kodi: /login):',
-        { reply_markup: browserMarkup() }
-      );
-    }
-    return bot.sendMessage(telegramId, '📱 Ilovani Mini App yoki brauzerda ochish uchun tugmani bosing:', {
-      reply_markup: markup,
-    });
+    // O'qituvchi/admin — Mini App + brauzer; qolganlar (masalan o'quvchi) — faqat brauzer.
+    // Ikkalasida ham kirish kodi va tg_code'li login havolasi bo'ladi.
+    const { text, options } = await buildAppMessage(telegramId, user);
+    return bot.sendMessage(telegramId, text, options);
   } catch (error) {
     console.error('/app xatosi:', error.message);
     bot.sendMessage(telegramId, "Xatolik yuz berdi. Qayta urinib ko'ring.").catch(() => {});
