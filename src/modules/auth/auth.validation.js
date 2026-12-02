@@ -1,7 +1,7 @@
 // src/modules/auth/auth.validation.js
 
 const { body } = require('express-validator');
-const { CODE_PATTERN, LINK_TOKEN_PATTERN } = require('./otp.service');
+const { LINK_TOKEN_PATTERN } = require('./otp.service');
 
 const registerValidation = [
   body('name')
@@ -102,7 +102,8 @@ const telegramWebAppValidation = [
 ];
 
 const verifyOtpValidation = [
-  // 6 xonali kod (qo'lda kiritiladi) yoki "Saytda kirish" havolasidagi uzun token
+  // Faqat "Saytda kirish" havolasidagi uzun token (tg_code). 6 xonali kod endi
+  // qabul qilinmaydi — u hech qayerda ko'rsatilmaydi (otp.service.js)
   body('code')
     .isString()
     .withMessage('Kod kiritilishi shart')
@@ -111,8 +112,8 @@ const verifyOtpValidation = [
     .notEmpty()
     .withMessage('Kod kiritilishi shart')
     .bail()
-    .custom((value) => CODE_PATTERN.test(value) || LINK_TOKEN_PATTERN.test(value))
-    .withMessage("Kod 6 ta raqamdan iborat bo'lishi kerak"),
+    .custom((value) => LINK_TOKEN_PATTERN.test(value))
+    .withMessage("Kirish havolasi noto'g'ri. Botdan /login orqali yangisini oling"),
 ];
 
 // QR orqali kirish: token va pollSecret — ikkalasi ham randomBytes(24) base64url (32 belgi)

@@ -243,13 +243,15 @@ describe('Auth', () => {
       telegramId: 888888888,
       isVerified: false,
     });
+    const linkToken = crypto.randomBytes(24).toString('base64url');
     await Otp.create({
       telegramId: user.telegramId,
       code: '123456',
+      linkToken,
       expiresAt: new Date(Date.now() + 60 * 1000),
     });
 
-    const res = await request(app).post('/api/v1/auth/telegram').send({ code: '123456' });
+    const res = await request(app).post('/api/v1/auth/telegram').send({ code: linkToken });
 
     expect(res.status).toBe(403);
   });

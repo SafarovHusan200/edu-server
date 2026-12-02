@@ -1,11 +1,10 @@
 // src/modules/auth/otp.service.js
-// Telegram bot orqali kirish kodlari. Har bir so'rovda ikkita sir beriladi:
-//  - code      — 6 xonali raqam, foydalanuvchi saytga QO'LDA kiritadi;
-//  - linkToken — uzun tasodifiy token, faqat "Saytda kirish" havolasida (tg_code=...) ketadi.
-// Ikkalasi ham POST /auth/telegram'ga `code` maydonida yuboriladi; formatiga qarab qaysi
-// biri ekani aniqlanadi. Havola 6 xonali kod bilan emas, token bilan ishlagani uchun
-// taxmin qilinadigan yagona sir — 3 daqiqa yashaydigan 6 xonali kod; uni ketma-ket
-// sinab ko'rish otpLimiter (rateLimiter.js) bilan cheklangan.
+// Telegram bot orqali kirish havolalari. Har bir so'rovda:
+//  - linkToken — uzun tasodifiy token, "Saytda kirish"/"Brauzerda ochish" havolasida
+//    (tg_code=...) ketadi va POST /auth/telegram'ga `code` maydonida yuboriladi;
+//  - code      — 6 xonali raqam. Endi hech qayerda ko'rsatilmaydi va QABUL QILINMAYDI
+//    (saytda qo'lda kiritish o'rniga QR orqali kirish bor). Faqat Otp modeli talab
+//    qilgani uchun yaratiladi — taxmin qilinadigan qisqa sir qabul qilinmaydi.
 
 const crypto = require('crypto');
 const Otp = require('./otp.model');
@@ -46,13 +45,10 @@ const issueLoginOtp = async (telegramId) => {
 // Kodni ATOMIK "ishlatilgan" qiladi — bir xil kod bilan parallel ikki so'rov kelsa,
 // faqat bittasi muvaffaqiyatli bo'ladi. Topilmasa (noto'g'ri/eskirgan/ishlatilgan) — null
 const consumeLoginOtp = async (secret) => {
-  let match;
-  if (CODE_PATTERN.test(secret)) match = { code: secret };
-  else if (LINK_TOKEN_PATTERN.test(secret)) match = { linkToken: secret };
-  else return null;
+  if (typeof secret !== 'string' || !LINK_TOKEN_PATTERN.test(secret)) return null;
 
   return Otp.findOneAndUpdate(
-    { ...match, isUsed: false, expiresAt: { $gt: new Date() } },
+    { linkToken: secret, isUsed: false, expiresAt: { $gt: new Date() } },
     { isUsed: true },
     { returnDocument: 'after' }
   );

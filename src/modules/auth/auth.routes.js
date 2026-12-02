@@ -123,7 +123,7 @@ router.post('/login', authIpLimiter, authLimiter, loginValidation, validate, aut
  * @swagger
  * /auth/telegram:
  *   post:
- *     summary: Telegram bot orqali yuborilgan OTP kodni tasdiqlab kirish
+ *     summary: Telegram bot yuborgan kirish havolasi (tg_code) orqali kirish
  *     tags: [Auth]
  *     security: []
  *     requestBody:
@@ -134,7 +134,7 @@ router.post('/login', authIpLimiter, authLimiter, loginValidation, validate, aut
  *             type: object
  *             required: [code]
  *             properties:
- *               code: { type: string, minLength: 6, maxLength: 6, example: '123456' }
+ *               code: { type: string, minLength: 32, maxLength: 32, description: "Bot havolasidagi tg_code (6 xonali kod endi qabul qilinmaydi)" }
  *     responses:
  *       200:
  *         description: Muvaffaqiyatli kirildi
