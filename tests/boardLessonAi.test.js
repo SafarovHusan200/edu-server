@@ -84,8 +84,18 @@ describe('POST /board-lessons/generate (AI qoralama)', () => {
     const { draft } = res.body.data;
     expect(draft).toMatchObject({ title: GOOD.title, grade: 5, subject: 'Matematika', theme: 'sunset' });
     expect(draft.slides).toHaveLength(4);
-    expect(draft.slides[0]).toEqual({ ...GOOD.slides[0], layout: 'text', image: null, theme: null });
-    expect(draft.exercises[1]).toEqual({ ...GOOD.exercises[1], image: null });
+    // AI markdown yozadi — server uni HTML'ga o'giradi
+    expect(draft.slides[0]).toEqual({
+      ...GOOD.slides[0],
+      body: '<p>Pitsaning <strong>1/4</strong> qismi va yana 1/4 qismi — jami qancha?</p>',
+      layout: 'text',
+      image: null,
+      theme: null,
+    });
+    expect(draft.slides[1].body).toBe(
+      "<ul>\n<li>Maxrajlar bir xil bo'lsa</li>\n<li><strong>suratlar</strong> qo'shiladi</li>\n</ul>"
+    );
+    expect(draft.exercises[1]).toEqual({ ...GOOD.exercises[1], text: '<p>2/7 + 3/7 = ?</p>', image: null });
 
     const [args] = mockGenerateContent.mock.calls[0];
     expect(args.model).toBe('test-flash-model');
@@ -135,8 +145,8 @@ describe('POST /board-lessons/generate (AI qoralama)', () => {
     expect(draft.slides[1]).toMatchObject({ icon: 'atom', layout: 'text', image: null });
 
     expect(draft.exercises).toEqual([
-      { text: '5 ta variant', options: ['A', 'B', 'C', 'E'], correctIndex: 3, image: null },
-      { text: "Bo'sh variant 2", options: ['x', 'y'], correctIndex: 1, image: null },
+      { text: '<p>5 ta variant</p>', options: ['A', 'B', 'C', 'E'], correctIndex: 3, image: null },
+      { text: "<p>Bo'sh variant 2</p>", options: ['x', 'y'], correctIndex: 1, image: null },
     ]);
   });
 

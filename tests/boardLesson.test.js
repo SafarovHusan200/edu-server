@@ -205,7 +205,7 @@ describe('Interaktiv dars (board-lessons)', () => {
           { text: 'Bitta variant', options: ['a'], correctIndex: 0 },
           { text: 'Index katta', options: ['a', 'b'], correctIndex: 2 },
           { text: '', options: ['a', ' '], correctIndex: 0 },
-          { text: '![1](/uploads/board-lessons/1.png)![2](/uploads/board-lessons/2.png)![3](/uploads/board-lessons/3.png)![4](/uploads/board-lessons/4.png)', options: ['a', 'b'], correctIndex: 0 },
+          { text: [1, 2, 3, 4].map((n) => `<img src="/uploads/board-lessons/${n}.png">`).join(''), options: ['a', 'b'], correctIndex: 0 },
         ],
       });
       expect(res.status).toBe(422);

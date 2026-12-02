@@ -9,7 +9,7 @@ const { checkQuestionText, isOwnImage } = require('./liveQuiz.text');
 const questionRules = [
   body('questions').optional().isArray({ max: 100 }).withMessage("questions massiv bo'lishi kerak (ko'pi bilan 100 ta)"),
 
-  // Markdown matn — rasmlar faqat o'zimiz yuklagan fayllardan (liveQuiz.text.js'ga qarang)
+  // HTML matn — rasmlar faqat o'zimiz yuklagan fayllardan. Tozalash modelda (liveQuiz.text.js'ga qarang)
   body('questions.*.text').custom((value) => {
     const error = checkQuestionText(typeof value === 'string' ? value.trim() : value);
     if (error) throw new Error(error);

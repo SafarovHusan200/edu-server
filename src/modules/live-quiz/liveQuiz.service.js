@@ -6,6 +6,7 @@ const LiveSession = require('./liveSession.model');
 const Quiz = require('../quizzes/quiz.model');
 const Question = require('../questions/question.model');
 const { checkQuestionText } = require('./liveQuiz.text');
+const { plainTextToHtml } = require('../../utils/richText');
 const gameManager = require('./liveGame.manager');
 const ApiError = require('../../utils/ApiError');
 const { getPagination, buildMeta } = require('../../utils/paginate');
@@ -90,7 +91,8 @@ const TRUE_FALSE_OPTIONS = ["To'g'ri", "Noto'g'ri"];
 
 // Bitta test savolini jonli viktorina savoliga aylantiradi. Mos kelmasa — { reason }
 const convertQuestion = (q) => {
-  const text = typeof q.text === 'string' ? q.text.trim() : '';
+  // Oddiy testda savol oddiy matn — jonli viktorinada HTML (belgilar ekranlanadi, qatorlar saqlanadi)
+  const text = plainTextToHtml(q.text);
   const textError = checkQuestionText(text);
   if (textError) return { reason: textError };
 

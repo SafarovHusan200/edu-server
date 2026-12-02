@@ -3,6 +3,8 @@
 // DIQQAT: src/modules/lessons (kurs darslari) bilan aloqasi yo'q.
 
 const mongoose = require('mongoose');
+const { sanitizeLessonText, HTML_MAX_LENGTH } = require('./boardLesson.text');
+const { isRichTextEmpty } = require('../../utils/richText');
 
 const THEMES = ['ocean', 'sunset', 'forest', 'galaxy', 'candy', 'sun'];
 const LAYOUTS = ['text', 'split', 'image'];
@@ -16,8 +18,9 @@ const MAX_EXERCISES = 50;
 const slideSchema = new mongoose.Schema(
   {
     title: { type: String, trim: true, maxlength: 120, default: '' },
-    // Markdown. Rasmlar ![](/uploads/board-lessons/...) — tekshiruv boardLesson.text.js'da
-    body: { type: String, maxlength: 2000, default: '' },
+    // HTML. Rasmlar <img src="/uploads/board-lessons/..."> — tekshiruv boardLesson.text.js'da.
+    // Setter har qanday yo'l bilan kelgan matnni tozalaydi (XSS himoyasi)
+    body: { type: String, maxlength: HTML_MAX_LENGTH, default: '', set: sanitizeLessonText },
     // /uploads/board-lessons/... — POST /board-lessons/upload-image orqali yuklanadi
     image: { type: String, default: null },
     layout: { type: String, enum: LAYOUTS, default: 'text' },
@@ -29,7 +32,7 @@ const slideSchema = new mongoose.Schema(
 );
 
 slideSchema.pre('validate', function () {
-  if (!this.title?.trim() && !this.body?.trim() && !this.image) {
+  if (!this.title?.trim() && isRichTextEmpty(this.body) && !this.image) {
     this.invalidate('title', "Slaydda sarlavha, matn yoki rasmdan kamida bittasi bo'lishi kerak");
   }
   if (this.layout !== 'text' && !this.image) {
@@ -39,7 +42,8 @@ slideSchema.pre('validate', function () {
 
 const exerciseSchema = new mongoose.Schema(
   {
-    text: { type: String, required: true, trim: true, maxlength: 2000 },
+    // HTML — slayd matni bilan bir xil qoidalar
+    text: { type: String, required: true, trim: true, maxlength: HTML_MAX_LENGTH, set: sanitizeLessonText },
     image: { type: String, default: null },
     options: {
       type: [{ type: String, trim: true, maxlength: 120 }],

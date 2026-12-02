@@ -1,36 +1,36 @@
 // src/modules/live-quiz/liveQuiz.text.js
-// Savol matni markdown (frontendda @uiw/react-md-editor). Rasmlar matn ichida
-// ![nom](/uploads/live-quiz/...) ko'rinishida bo'ladi — faqat o'zimiz yuklagan fayllar.
-// Base64 (data:) va tashqi havolalar rad etiladi: base64 har savolda 200 tagacha telefonga
-// Socket.IO orqali ketib, maktab internetini bo'g'ib qo'yadi; tashqi rasm esa doskada
-// nomaqbul kontent yoki kuzatuv pikseli bo'lib chiqishi mumkin.
+// Savol matni HTML (frontendda Jodit muharriri). Rasmlar matn ichida
+// <img src="/uploads/live-quiz/..."> — faqat o'zimiz yuklagan fayllar.
+// Tekshiruv va tozalash qoidalari (va nega base64/tashqi rasm rad etiladi): src/utils/richText.js
 
-const TEXT_MAX_LENGTH = 2000;
-const MAX_IMAGES = 3;
+const richText = require('../../utils/richText');
+
 const IMAGE_PREFIX = '/uploads/live-quiz/';
+const UPLOAD_HINT = 'POST /live-quizzes/upload-image';
+const { TEXT_MAX_LENGTH, HTML_MAX_LENGTH, MAX_IMAGES } = richText;
 
-const isOwnImage = (url) => typeof url === 'string' && url.startsWith(IMAGE_PREFIX) && !url.includes('..');
-
-// ![alt](url) yoki ![alt](url "sarlavha") — url'ni ajratib oladi
-const MARKDOWN_IMAGE = /!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^)]*["'])?\s*\)/g;
+const isOwnImage = (url) => richText.isOwnImage(url, IMAGE_PREFIX);
 
 // Xato bo'lsa — matn, bo'lmasa null
-const checkQuestionText = (text) => {
-  if (typeof text !== 'string' || !text.trim()) return 'Savol matni kiritilishi shart';
-  if (text.length > TEXT_MAX_LENGTH) return `Savol matni ${TEXT_MAX_LENGTH} ta belgidan oshmasligi kerak`;
+const checkQuestionText = (text) =>
+  richText.checkRichText(text, {
+    label: 'Savol matni',
+    required: true,
+    imagePrefix: IMAGE_PREFIX,
+    uploadHint: UPLOAD_HINT,
+  });
 
-  // HTML <img> markdown tekshiruvini aylanib o'tishi mumkin (rehype-sanitize http(s) rasmlarga ruxsat beradi)
-  if (/<\s*img\b/i.test(text)) return "Rasmni HTML <img> bilan emas, markdown ![](...) bilan qo'shing";
-  if (/data:\s*image\//i.test(text)) {
-    return "Base64 rasm mumkin emas — rasmni POST /live-quizzes/upload-image orqali yuklang";
-  }
+const sanitizeQuestionText = (text) => richText.sanitizeRichText(text, { imagePrefix: IMAGE_PREFIX });
 
-  const urls = [...text.matchAll(MARKDOWN_IMAGE)].map((m) => m[1]);
-  if (urls.length > MAX_IMAGES) return `Savolda ko'pi bilan ${MAX_IMAGES} ta rasm bo'lishi mumkin`;
-  if (urls.some((url) => !isOwnImage(url))) {
-    return "Rasm POST /live-quizzes/upload-image orqali yuklangan bo'lishi kerak";
-  }
-  return null;
+const markdownToQuestionHtml = (markdown) => richText.markdownToHtml(markdown, { imagePrefix: IMAGE_PREFIX });
+
+module.exports = {
+  checkQuestionText,
+  sanitizeQuestionText,
+  markdownToQuestionHtml,
+  isOwnImage,
+  TEXT_MAX_LENGTH,
+  HTML_MAX_LENGTH,
+  MAX_IMAGES,
+  IMAGE_PREFIX,
 };
-
-module.exports = { checkQuestionText, isOwnImage, TEXT_MAX_LENGTH, MAX_IMAGES, IMAGE_PREFIX };

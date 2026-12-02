@@ -4,11 +4,13 @@
 // savol rasmli bo'lishi mumkin. O'yinning o'zi (sessiya) xotirada — liveGame.manager.js.
 
 const mongoose = require('mongoose');
+const { sanitizeQuestionText, HTML_MAX_LENGTH } = require('./liveQuiz.text');
 
 const liveQuestionSchema = new mongoose.Schema(
   {
-    // Markdown. Rasmlar ![](/uploads/live-quiz/...) — tekshiruv liveQuiz.text.js'da
-    text: { type: String, required: true, trim: true, maxlength: 2000 },
+    // HTML. Rasmlar <img src="/uploads/live-quiz/..."> — tekshiruv liveQuiz.text.js'da.
+    // Setter har qanday yo'l bilan kelgan matnni tozalaydi (XSS himoyasi)
+    text: { type: String, required: true, trim: true, maxlength: HTML_MAX_LENGTH, set: sanitizeQuestionText },
 
     // /uploads/live-quiz/... — POST /live-quizzes/upload-image orqali yuklanadi
     image: { type: String, default: null },

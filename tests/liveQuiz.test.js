@@ -160,24 +160,45 @@ describe('Jonli viktorina — REST', () => {
   });
 });
 
-describe('Jonli viktorina — markdown savol matni', () => {
-  const withText = (text) => ({ title: 'MD', questions: [{ ...QUESTIONS[0], text }] });
+describe('Jonli viktorina — HTML savol matni', () => {
+  const withText = (text) => ({ title: 'HTML', questions: [{ ...QUESTIONS[0], text }] });
+  const img = (n) => `<img src="/uploads/live-quiz/${n}.png">`;
 
-  test("o'zimiz yuklagan rasmli markdown qabul qilinadi", async () => {
+  test("o'zimiz yuklagan rasmli HTML qabul qilinadi va formatlash saqlanadi", async () => {
     const { token } = await createUser({ role: 'teacher' });
-    const text = '**Rasmga qarang:**\n\n![shakl](/uploads/live-quiz/1_2.png "uchburchak")\n\nNechta burchak bor?';
+    const text =
+      '<p style="text-align: center;"><strong>Rasmga qarang:</strong></p>' +
+      '<p><img src="/uploads/live-quiz/1_2.png" alt="shakl" style="width: 300px;"></p><p>Nechta burchak bor?</p>';
     const res = await createQuiz(token, withText(text));
     expect(res.status).toBe(201);
-    expect(res.body.data.quiz.questions[0].text).toBe(text);
+    const saved = res.body.data.quiz.questions[0].text;
+    expect(saved).toContain('<strong>Rasmga qarang:</strong>');
+    expect(saved).toContain('text-align:center');
+    expect(saved).toContain('src="/uploads/live-quiz/1_2.png"');
+    expect(saved).toContain('width:300px');
+  });
+
+  test('xavfli teg, atribut va uslublar saqlashda olib tashlanadi', async () => {
+    const { token } = await createUser({ role: 'teacher' });
+    const text =
+      '<p onclick="steal()" style="position: fixed; color: red; font-size: 90px">Savol</p>' +
+      '<script>alert(1)</script><iframe src="https://evil.example"></iframe>' +
+      '<a href="javascript:alert(1)">bos</a>';
+    const res = await createQuiz(token, withText(text));
+    expect(res.status).toBe(201);
+    const saved = res.body.data.quiz.questions[0].text;
+    expect(saved).toContain('Savol');
+    expect(saved).toContain('color:red');
+    expect(saved).not.toMatch(/onclick|position|font-size|<script|alert\(1\)<|<iframe|javascript:/);
   });
 
   test.each([
-    ['base64 rasm', '![a](data:image/png;base64,iVBORw0KGgo=)'],
-    ['tashqi havola', '![a](https://evil.example/x.png)'],
-    ['HTML img', 'Savol <img src="https://evil.example/x.png">'],
-    ['yo\'l chiqib ketishi', '![a](/uploads/live-quiz/../avatars/x.png)'],
-    ['3 tadan ko\'p rasm', '![1](/uploads/live-quiz/1.png)![2](/uploads/live-quiz/2.png)![3](/uploads/live-quiz/3.png)![4](/uploads/live-quiz/4.png)'],
-    ['2000 belgidan uzun', 'a'.repeat(2001)],
+    ['base64 rasm', '<p><img src="data:image/png;base64,iVBORw0KGgo="></p>'],
+    ['tashqi havola', '<p><img src="https://evil.example/x.png"></p>'],
+    ["yo'l chiqib ketishi", '<img src="/uploads/live-quiz/../avatars/x.png">'],
+    ["3 tadan ko'p rasm", img(1) + img(2) + img(3) + img(4)],
+    ['2000 belgidan uzun', `<p>${'a'.repeat(2001)}</p>`],
+    ["bo'sh muharrir", '<p><br></p>'],
   ])('%s rad etiladi', async (_, text) => {
     const { token } = await createUser({ role: 'teacher' });
     const res = await createQuiz(token, withText(text));
@@ -221,9 +242,10 @@ describe('Jonli viktorina — testdan import', () => {
     const { quiz } = res.body.data;
     expect(quiz.title).toBe('Fizika testi');
     expect(quiz.questions.map((q) => [q.text, q.options.length, q.correctIndex, q.timeLimit])).toEqual([
-      ['Tezlik birligi?', 3, 0, 20],
-      ["Yorug'lik tovushdan tez", 2, 0, 20],
-      ['Suv qaynaydi', 2, 1, 20],
+      // Oddiy matn HTML paragrafga o'raladi
+      ['<p>Tezlik birligi?</p>', 3, 0, 20],
+      ["<p>Yorug'lik tovushdan tez</p>", 2, 0, 20],
+      ['<p>Suv qaynaydi</p>', 2, 1, 20],
     ]);
     expect(quiz.questions[1].options).toEqual(["To'g'ri", "Noto'g'ri"]);
   });

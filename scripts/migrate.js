@@ -11,6 +11,7 @@ require('dotenv').config();
 const mongoose = require('mongoose');
 
 const { migrateRewardOrder } = require('../src/migrations/rewardOrder');
+const { migrateRichTextHtml } = require('../src/migrations/richTextHtml');
 
 const MIGRATIONS = [
   {
@@ -18,6 +19,16 @@ const MIGRATIONS = [
     run: async () => {
       const r = await migrateRewardOrder();
       return r.skipped ? "allaqachon qilingan" : `${r.updated} ta sovg'aga tartib berildi`;
+    },
+  },
+  {
+    // Jonli viktorina / sessiya / interaktiv dars matnlari: markdown -> HTML (qayta ishga tushirish xavfsiz)
+    name: 'rich-text-html',
+    run: async () => {
+      const r = await migrateRichTextHtml();
+      return Object.entries(r)
+        .map(([name, { fields }]) => `${name}: ${fields} ta matn`)
+        .join(', ');
     },
   },
 ];

@@ -7,7 +7,8 @@
 
 const { body } = require('express-validator');
 const { THEMES, LAYOUTS, ICONS, MAX_SLIDES, MAX_EXERCISES } = require('./boardLesson.model');
-const { checkMarkdown, isOwnImage, UPLOAD_HINT } = require('./boardLesson.text');
+const { checkLessonText, isOwnImage, UPLOAD_HINT } = require('./boardLesson.text');
+const { isRichTextEmpty } = require('../../utils/richText');
 
 const IMAGE_MESSAGE = `Rasm ${UPLOAD_HINT} orqali yuklangan bo'lishi kerak`;
 
@@ -67,7 +68,7 @@ const lessonValidation = [
       if (!slide || typeof slide !== 'object' || Array.isArray(slide)) {
         throw new Error("Slayd obyekt bo'lishi kerak");
       }
-      if (!isFilled(slide.title) && !isFilled(slide.body) && !slide.image) {
+      if (!isFilled(slide.title) && (typeof slide.body !== 'string' || isRichTextEmpty(slide.body)) && !slide.image) {
         throw new Error("Slaydda sarlavha, matn yoki rasmdan kamida bittasi bo'lishi kerak");
       }
       return true;
@@ -84,7 +85,7 @@ const lessonValidation = [
   body('slides.*.body')
     .optional({ values: 'null' })
     .custom((value) => {
-      const error = checkMarkdown(value, { label: 'Slayd matni' });
+      const error = checkLessonText(value, { label: 'Slayd matni' });
       if (error) throw new Error(error);
       return true;
     }),
@@ -123,7 +124,7 @@ const lessonValidation = [
     .withMessage(`exercises massiv bo'lishi kerak (ko'pi bilan ${MAX_EXERCISES} ta)`),
 
   body('exercises.*.text').custom((value) => {
-    const error = checkMarkdown(value, { label: 'Mashq matni', required: true });
+    const error = checkLessonText(value, { label: 'Mashq matni', required: true });
     if (error) throw new Error(error);
     return true;
   }),

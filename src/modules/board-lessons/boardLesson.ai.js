@@ -6,6 +6,7 @@
 const { GoogleGenAI, Type } = require('@google/genai');
 const ApiError = require('../../utils/ApiError');
 const { THEMES, ICONS } = require('./boardLesson.model');
+const { markdownToLessonHtml } = require('./boardLesson.text');
 
 const REQUEST_TIMEOUT_MS = 60 * 1000;
 const QUEUE_TIMEOUT_MS = 60 * 1000;
@@ -165,7 +166,8 @@ const plainText = (value, max) => truncate(cleanMarkdown(value, Infinity).replac
 const sanitizeSlide = (raw) => {
   if (!raw || typeof raw !== 'object') return null;
   const title = plainText(raw.title, LIMITS.slideTitle);
-  const body = cleanMarkdown(raw.body, LIMITS.body);
+  // AI markdown yozadi (ishonchliroq), saqlanadigan format esa HTML
+  const body = markdownToLessonHtml(cleanMarkdown(raw.body, LIMITS.body));
   if (!title && !body) return null;
   return {
     title,
@@ -181,7 +183,7 @@ const sanitizeSlide = (raw) => {
 // (to'g'ri javobni taxmin qilib qo'yish o'quvchiga xato bilim beradi)
 const sanitizeExercise = (raw) => {
   if (!raw || typeof raw !== 'object') return null;
-  const text = cleanMarkdown(raw.text, LIMITS.text);
+  const text = markdownToLessonHtml(cleanMarkdown(raw.text, LIMITS.text));
   if (!text || !Array.isArray(raw.options)) return null;
 
   const correctIndex = Number(raw.correctIndex);
