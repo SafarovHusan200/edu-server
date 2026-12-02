@@ -3,6 +3,8 @@ const {
   canUseMiniApp,
   buildMenuButton,
   buildOpenButton,
+  buildBrowserButton,
+  SITE_URL,
 } = require('../src/bot/miniApp');
 
 describe('Telegram Mini App (o\'qituvchi/admin)', () => {
@@ -45,5 +47,11 @@ describe('Telegram Mini App (o\'qituvchi/admin)', () => {
       text: expect.any(String),
       web_app: { url: `${MINI_APP_URL}/teacher/grading` },
     });
+  });
+
+  test('brauzer tugmasi saytni oddiy url sifatida ochadi (web_app emas)', () => {
+    expect(SITE_URL).toMatch(/^https?:\/\/[^/]+.*[^/]$/);
+    expect(buildBrowserButton()).toEqual({ text: expect.any(String), url: SITE_URL });
+    expect(buildBrowserButton('/teacher')).toEqual({ text: expect.any(String), url: `${SITE_URL}/teacher` });
   });
 });

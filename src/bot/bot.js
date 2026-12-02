@@ -8,7 +8,13 @@ const quizAttemptService = require('../modules/quiz-attempts/quizAttempt.service
 const notificationService = require('../modules/notifications/notification.service');
 const { frontendLinks } = require('../config/frontendLinks');
 const { logActivity } = require('../modules/user-activity/userActivity.service');
-const { canUseMiniApp, buildOpenButton, isHttps, MINI_APP_URL } = require('./miniApp');
+const {
+  canUseMiniApp,
+  buildOpenButton,
+  buildBrowserButton,
+  isHttps,
+  MINI_APP_URL,
+} = require('./miniApp');
 const { syncMiniAppMenu } = require('./telegramNotifier');
 
 // Test muhitida polling boshlanmaydi — aks holda testlar haqiqiy Telegram
@@ -34,11 +40,14 @@ const buildOtpKeyboard = ({ linkToken }) => ({
   ],
 });
 
-// O'qituvchi/admin uchun Mini App'ni ochish tugmasi (aks holda undefined)
+// O'qituvchi/admin uchun Mini App va brauzerda ochish tugmalari (aks holda undefined)
 const miniAppMarkup = (user) =>
   canUseMiniApp(user) && isHttps(MINI_APP_URL)
-    ? { inline_keyboard: [[buildOpenButton()]] }
+    ? { inline_keyboard: [[buildOpenButton()], [buildBrowserButton()]] }
     : undefined;
+
+// Faqat saytni brauzerda ochish tugmasi (Mini App'ga ruxsati yo'qlar uchun)
+const browserMarkup = () => ({ inline_keyboard: [[buildBrowserButton()]] });
 
 // Menyu tugmasini rolga moslab, o'qituvchi/admin'ga Mini App'ni ochish tugmasini yuboradi
 const offerMiniApp = async (telegramId, user) => {
@@ -47,7 +56,7 @@ const offerMiniApp = async (telegramId, user) => {
   if (!markup) return;
   await bot.sendMessage(
     telegramId,
-    "📱 Baholash, testlar va boshqaruv endi Telegram'ning o'zida — pastdagi «Ilova» tugmasi yoki shu tugma orqali oching:",
+    "📱 Baholash, testlar va boshqaruv endi Telegram'ning o'zida — pastdagi «Ilova» tugmasi yoki quyidagi tugmalar orqali oching (Mini App yoki brauzerda):",
     { reply_markup: markup }
   );
 };
@@ -668,22 +677,29 @@ bot.onText(/^\/app(?:@\w+)?$/, async (msg) => {
 
     syncMiniAppMenu(user);
 
+    if (user.isBlocked) {
+      return bot.sendMessage(telegramId, 'Kechirasiz, profilingiz bloklangan.');
+    }
+
     if (!canUseMiniApp(user)) {
       return bot.sendMessage(
         telegramId,
-        user.isBlocked
-          ? 'Kechirasiz, profilingiz bloklangan.'
-          : !user.isVerified
-            ? 'Hisobingiz hali administrator tomonidan tasdiqlanmagan.'
-            : "Mini ilova hozircha faqat o'qituvchi va adminlar uchun. Saytga kirish: /login"
+        !user.isVerified
+          ? 'Hisobingiz hali administrator tomonidan tasdiqlanmagan.'
+          : "Mini ilova hozircha faqat o'qituvchi va adminlar uchun. Saytni brauzerda oching (kirish kodi: /login):",
+        user.isVerified ? { reply_markup: browserMarkup() } : undefined
       );
     }
 
     const markup = miniAppMarkup(user);
     if (!markup) {
-      return bot.sendMessage(telegramId, 'Mini ilova hozircha sozlanmagan. Saytga kirish: /login');
+      return bot.sendMessage(
+        telegramId,
+        'Mini ilova hozircha sozlanmagan. Saytni brauzerda oching (kirish kodi: /login):',
+        { reply_markup: browserMarkup() }
+      );
     }
-    return bot.sendMessage(telegramId, '📱 Ilovani ochish uchun tugmani bosing:', {
+    return bot.sendMessage(telegramId, '📱 Ilovani Mini App yoki brauzerda ochish uchun tugmani bosing:', {
       reply_markup: markup,
     });
   } catch (error) {

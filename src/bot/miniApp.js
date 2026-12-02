@@ -32,8 +32,17 @@ const buildOpenButton = (path = '', text = '📱 Ilovani ochish', url = MINI_APP
   web_app: { url: `${url}${path}` },
 });
 
+// Saytni oddiy brauzerda ochuvchi tugma (web_app emas, oddiy url — Telegram tashqi/ichki brauzerda ochadi)
+const SITE_URL = FRONTEND_URL.replace(/\/+$/, '');
+const buildBrowserButton = (path = '', text = '🌐 Brauzerda ochish', url = SITE_URL) => ({
+  text,
+  url: `${url}${path}`,
+});
+
 module.exports = {
   MINI_APP_URL,
+  SITE_URL,
+  buildBrowserButton,
   MINI_APP_ROLES,
   canUseMiniApp,
   buildMenuButton,
