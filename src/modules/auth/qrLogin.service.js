@@ -104,7 +104,7 @@ const pollQrLogin = async ({ token, pollSecret, knownStatus }, context = {}, wai
   const consumed = await QrLogin.findOneAndUpdate(
     { _id: session._id, status: 'approved' },
     { status: 'consumed' },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!consumed) {
     throw new ApiError(410, 'Bu QR koddan allaqachon foydalanilgan');
@@ -148,7 +148,7 @@ const markQrScanned = (token, telegramId) =>
       $or: [{ status: 'pending' }, { status: 'scanned', telegramId }],
     },
     { status: 'scanned', telegramId },
-    { new: true }
+    { returnDocument: 'after' }
   ).exec();
 
 // Tasdiqlash/rad etish — faqat skanerlagan foydalanuvchidan va muddat ichida
@@ -156,7 +156,7 @@ const resolveQrScan = (token, telegramId, approve) =>
   QrLogin.findOneAndUpdate(
     { token, telegramId, status: 'scanned', expiresAt: { $gt: new Date() } },
     { status: approve ? 'approved' : 'rejected' },
-    { new: true }
+    { returnDocument: 'after' }
   ).exec();
 
 module.exports = {

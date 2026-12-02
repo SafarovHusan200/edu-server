@@ -51,7 +51,7 @@ const enroll = async (studentId, courseId) => {
     ? await Enrollment.findByIdAndUpdate(
         existing._id,
         { status: 'active', enrolledAt: new Date() },
-        { new: true }
+        { returnDocument: 'after' }
       )
     : await Enrollment.create({ student: studentId, course: courseId });
 

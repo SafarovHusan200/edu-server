@@ -112,7 +112,7 @@ async function handleTelegramLink(telegramId, telegramUsername, token) {
     const user = await User.findByIdAndUpdate(
       linkToken.user,
       { telegramId, telegramUsername: telegramUsername || null, isVerified: true },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     linkToken.isUsed = true;
@@ -545,7 +545,7 @@ async function registerUserToDB(telegramId, messageId) {
       newUser = await User.findByIdAndUpdate(
         user._id,
         { telegramId: telegramId, telegramUsername: state.telegramUsername },
-        { new: true, runValidators: true } // validatorlarni ham ishlatish
+        { returnDocument: 'after', runValidators: true } // validatorlarni ham ishlatish
       );
     }
 

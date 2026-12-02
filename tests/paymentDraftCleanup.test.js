@@ -68,6 +68,23 @@ describe("expireStaleDrafts — Multicard ERROR_TRANS_NOT_READY", () => {
     expect(multicardService.getInvoiceStatus).not.toHaveBeenCalled();
   });
 
+  test("Multicard'da topilmagan (ERROR_NOT_FOUND) draft ham 'expired' bo'ladi va qayta tekshirilmaydi", async () => {
+    const { user } = await createUser();
+    const draft = await createOldDraft(user._id);
+    multicardService.getInvoiceStatus.mockRejectedValue(
+      gatewayError('ERROR_NOT_FOUND', 'Объект не найден')
+    );
+
+    const result = await expireStaleDrafts();
+
+    expect(result).toMatchObject({ checked: 1, expired: 1, failed: 0 });
+    expect((await Payment.findById(draft._id)).status).toBe('expired');
+    expect(errorSpy).not.toHaveBeenCalled();
+
+    multicardService.getInvoiceStatus.mockClear();
+    expect((await expireStaleDrafts()).checked).toBe(0);
+  });
+
   test("boshqa Multicard xatosida draft o'zgarmaydi va keyingi safarga qoladi", async () => {
     const { user } = await createUser();
     const draft = await createOldDraft(user._id);

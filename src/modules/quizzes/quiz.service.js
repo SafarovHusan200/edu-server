@@ -410,7 +410,7 @@ const updateQuiz = async (quizId, userId, rawUpdate) => {
     }
   }
 
-  const updated = await Quiz.findByIdAndUpdate(quizId, updateData, { new: true, runValidators: true });
+  const updated = await Quiz.findByIdAndUpdate(quizId, updateData, { returnDocument: 'after', runValidators: true });
   return updated;
 };
 
@@ -488,7 +488,7 @@ const updateQuestion = async (questionId, userId, updateData) => {
   const updated = await Question.findByIdAndUpdate(
     questionId,
     pick(updateData, QUESTION_UPDATABLE_FIELDS),
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
   return updated;
 };

@@ -137,7 +137,7 @@ const createPayment = async ({
     const updatedUser = await User.findOneAndUpdate(
       { _id: userId, balance: { $gte: finalAmount } },
       { $inc: { balance: -finalAmount } },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (!updatedUser) {
@@ -381,7 +381,7 @@ const applyStatusUpdate = async (payment, { uuid, status, receiptUrl, cardPan, p
   const updated = await Payment.findOneAndUpdate(
     { _id: payment._id, status: { $ne: 'success' } },
     update,
-    { new: true }
+    { returnDocument: 'after' }
   );
 
   if (!updated) {
@@ -456,8 +456,8 @@ const getStatusByInvoiceId = async (invoiceId, userId, role) => {
     } catch (err) {
       // Multicard vaqtincha javob bermasa ham, foydalanuvchiga oxirgi ma'lum
       // holatni qaytaramiz — bu so'rovni butunlay muvaffaqiyatsiz qilib qo'ymaydi.
-      // TRANS_NOT_READY — to'lanmagan/yopilgan invoys, nosozlik emas
-      if (err.gatewayCode !== multicardService.TRANS_NOT_READY) {
+      // TRANS_NOT_READY / NOT_FOUND — to'lanmagan/yopilgan invoys, nosozlik emas
+      if (!isClosedInvoiceError(err)) {
         console.error('⚠️ Multicard status reconciliation xatosi:', err.message);
       }
     }
@@ -500,6 +500,11 @@ const reconcileWithGateway = async (payment) => {
   return payment;
 };
 
+// Invoys to'lanmagan va Multicard tomonida yopilgan/yo'q — nosozlik emas, kutilgan holat
+const isClosedInvoiceError = (err) =>
+  err?.gatewayCode === multicardService.TRANS_NOT_READY ||
+  err?.gatewayCode === multicardService.INVOICE_NOT_FOUND;
+
 // ─────────────────────────────────────────
 // ESKI DRAFTLARNI TOZALASH — jobs/paymentDraft.scheduler.js chaqiradi.
 // DRAFT_EXPIRE_MINUTES'dan eski har bir draft avval Multicard'da tekshiriladi:
@@ -509,6 +514,7 @@ const reconcileWithGateway = async (payment) => {
 //  - Multicard ERROR_TRANS_NOT_READY qaytarsa (to'lov urinishi bo'lmagan, invoys Multicard
 //    tomonida yopilgan) → ham 'expired'. Oldin bu xato hisoblanib, draft har safar abadiy
 //    qayta tekshirilardi va eng eskilari batch'ni egallab, yangi draftlar navbatda qolardi.
+//    ERROR_NOT_FOUND (invoys Multicard'da umuman yo'q) ham xuddi shunday hisoblanadi.
 //    'expired' qaytariladigan holat: kechikkan success callback baribir qo'llanadi
 //    (applyStatusUpdate faqat 'success'ni himoya qiladi).
 // Boshqa xatoda (Multicard javob bermasa) draft o'zgarishsiz qoladi, keyingi safar qayta tekshiriladi.
@@ -528,7 +534,7 @@ const expireStaleDrafts = async ({ dryRun = false, olderThanMinutes = DRAFT_EXPI
       try {
         current = dryRun ? draft : await reconcileWithGateway(draft);
       } catch (err) {
-        if (err.gatewayCode !== multicardService.TRANS_NOT_READY) {
+        if (!isClosedInvoiceError(err)) {
           result.failed += 1;
           console.error(`⚠️ Draft tekshirib bo'lmadi (${draft.invoiceId}):`, err.message);
           continue;

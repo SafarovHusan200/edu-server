@@ -54,7 +54,7 @@ const consumeLoginOtp = async (secret) => {
   return Otp.findOneAndUpdate(
     { ...match, isUsed: false, expiresAt: { $gt: new Date() } },
     { isUsed: true },
-    { new: true }
+    { returnDocument: 'after' }
   );
 };
 

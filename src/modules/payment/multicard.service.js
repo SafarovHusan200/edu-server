@@ -26,6 +26,10 @@ let tokenExpiresAt = 0; // Date.now() bilan solishtiriladigan millisekund
 // Bu nosozlik emas, kutilgan holat, shuning uchun logga xato sifatida yozilmaydi.
 const TRANS_NOT_READY = 'ERROR_TRANS_NOT_READY';
 
+// Invoys Multicard'da umuman topilmadi ("Объект не найден") — eski, Multicard tomonida
+// o'chirilgan/yaratilmay qolgan draftlarda keladi. getInvoiceStatus uchun bu ham kutilgan holat
+const INVOICE_NOT_FOUND = 'ERROR_NOT_FOUND';
+
 // Multicard javobidagi xatoni birxil ko'rinishga keltirib, logga yozamiz.
 // Multicard kodi error.gatewayCode'da saqlanadi — chaqiruvchi aniq holatni ajrata olishi
 // uchun (ApiError.code'ga emas: u API javobiga chiqadi, bu esa ichki ma'lumot)
@@ -34,7 +38,9 @@ const handleMulticardError = (error, action) => {
   const code = responseData?.error?.code || 'UNKNOWN';
   const details = responseData?.error?.details || error.message;
 
-  if (code !== TRANS_NOT_READY) {
+  const expected =
+    code === TRANS_NOT_READY || (code === INVOICE_NOT_FOUND && action === 'getInvoiceStatus');
+  if (!expected) {
     console.error(`❌ Multicard xatosi [${action}]:`, { code, details });
   }
 
@@ -134,6 +140,7 @@ const getInvoiceStatus = async (uuid) => {
 
 module.exports = {
   TRANS_NOT_READY,
+  INVOICE_NOT_FOUND,
   getToken,
   createInvoice,
   getInvoiceStatus,
