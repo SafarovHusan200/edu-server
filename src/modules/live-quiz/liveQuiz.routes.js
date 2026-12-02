@@ -44,7 +44,7 @@ router.get('/join/:pin', controller.getSessionByPin);
  *   post:
  *     summary: Savol uchun rasm yuklash
  *     tags: [LiveQuiz]
- *     description: "Ruxsat: teacher, admin, superadmin. Qaytgan `image` yo'lini markdown matnga `![nom](image)` qilib qo'shing (yoki savolning alohida `image` maydoniga yozing). Base64 ishlatmang. JPG/PNG/WEBP, 5MB gacha."
+ *     description: "Ruxsat: teacher, admin, superadmin. Qaytgan `image` yo'lini HTML matnga `<img src=\"image\">` qilib qo'shing (yoki savolning alohida `image` maydoniga yozing). Base64 ishlatmang. JPG/PNG/WEBP, 5MB gacha."
  *     requestBody:
  *       required: true
  *       content:
@@ -126,7 +126,7 @@ router.get('/results/:sessionId', ...hostOnly, controller.getSessionResult);
  *                   type: object
  *                   required: [text, options, correctIndex]
  *                   properties:
- *                     text: { type: string, maxLength: 2000, description: "Markdown. Rasm: ![nom](/uploads/live-quiz/...) — faqat upload-image natijasi, ko'pi bilan 3 ta. Base64, tashqi havola va HTML <img> rad etiladi" }
+ *                     text: { type: string, maxLength: 12000, description: "HTML (matni ≤2000 belgi). Rasm: <img src=\"/uploads/live-quiz/...\"> — faqat upload-image natijasi, ko'pi bilan 3 ta. Base64 va tashqi havola rad etiladi; saqlashda tozalanadi" }
  *                     image: { type: string, nullable: true, description: "POST /live-quizzes/upload-image natijasi" }
  *                     options: { type: array, minItems: 2, maxItems: 4, items: { type: string, maxLength: 120 } }
  *                     correctIndex: { type: integer, minimum: 0, maximum: 3 }

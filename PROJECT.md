@@ -196,11 +196,11 @@ Kurs 100% tugatilganda PDF sertifikat generatsiya qilinadi (`pdfkit`), noyob
   kurs×3, test×2, dars×1, kitob×2), MongoDB aggregation orqali N+1 so'rovsiz hisoblanadi.
 
 ### Interaktiv dars — Super-ustoz (`board-lessons`)
-O'qituvchi doskada ko'rsatish uchun slaydlar (markdown matn, rasm, `layout`, ikonka, mavzu) va
+O'qituvchi doskada ko'rsatish uchun slaydlar (HTML matn — Jodit muharriri, rasm, `layout`, ikonka, mavzu) va
 oxiridagi test-mashqlardan iborat dars yaratadi. Kurs darslari (`lessons`) bilan aloqasi yo'q.
 Tuzilishi `live-quiz` moduliga o'xshash: egalik `createdBy` bo'yicha tekshiriladi (admin/superadmin
 — istalgan dars, ro'yxatda `all=true`), rasmlar `POST /board-lessons/upload-image` orqali
-`/uploads/board-lessons/`ga yuklanadi, markdown'da base64/tashqi rasm rad etiladi
+`/uploads/board-lessons/`ga yuklanadi, HTML matnda base64/tashqi rasm rad etiladi, matn saqlashda tozalanadi (src/utils/richText.js)
 (`boardLesson.text.js`). Ro'yxatda slaydlar/mashqlar qaytarilmaydi — aggregate `$size` bilan
 `slideCount`/`exerciseCount` va `coverImage` hisoblanadi. `POST /:id/duplicate` — mustaqil nusxa.
 
@@ -209,7 +209,7 @@ Tuzilishi `live-quiz` moduliga o'xshash: egalik `createdBy` bo'yicha tekshirilad
 qoralamasini tuzadi, natija bazaga saqlanmaydi. Provayderga bog'liq hamma narsa
 `boardLesson.ai.js`da (boshqa provayderga o'tish — faqat shu fayl): structured output
 (`responseSchema`), javob serverda qayta tozalanadi (`sanitizeDraft`: uzunliklar, enum'lar,
-variantlar 2-4, correctIndex, markdown'dan rasm/havola/HTML olib tashlanadi), buzilgan JSON'da
+variantlar 2-4, correctIndex, markdown'dan rasm/havola/HTML olib tashlanadi, so'ng HTML'ga o'giriladi), buzilgan JSON'da
 1 marta qayta urinish, 60 s timeout. Bepul limitni himoya qilish: bir vaqtda ko'pi bilan 3 ta chaqiruv
 (navbatda 60 s dan ko'p kutsa 503). Login qilgan foydalanuvchi uchun so'rov soni cheklanmaydi.
 

@@ -561,10 +561,10 @@ Barcha endpointlar: teacher, admin, superadmin (student — 403). Teacher faqat 
 | POST | /board-lessons/generate | teacher, admin, superadmin | **AI qoralama (Gemini), BAZAGA SAQLANMAYDI.** Body: `{topic(3-120), grade(1-11), subject?(≤60), slideCount(4\|6\|8), exerciseCount(5\|8\|10), notes?(≤300)}` → `data: { draft: {title, description, subject, grade, theme, slides[], exercises[]} }` (slayd/mashq shakli yuqoridagi bilan bir xil, `image: null`, `layout: 'text'`). Slayd/mashq soni so'ralganidan kam bo'lishi mumkin (yaroqsizlari tashlanadi). Javob odatda 10–40 s, AI band bo'lsa 2 daqiqagacha (server o'zi qayta urinadi) — frontend timeout kamida 130 s bo'lsin. Xatolar: 422 validatsiya; 429 — AI provayder limiti tugadi; 502 — AI javobi yaroqsiz; 503 — AI sozlanmagan/band; 504 — 60 s timeout |
 
 - `theme` (dars va slayd): `ocean, sunset, forest, galaxy, candy, sun` (dars uchun standart `ocean`, slaydda `null` — dars mavzusi ishlatiladi).
-- Slayd: `{title(≤120), body(markdown ≤2000), image\|null, layout('text'\|'split'\|'image'), icon\|null, theme\|null}` — ko'pi bilan 50 ta. `title`, `body`, `image`dan kamida bittasi bo'lishi shart; `layout` `split`/`image` bo'lsa `image` majburiy.
+- Slayd: `{title(≤120), body(HTML, matni ≤2000 belgi, HTML ≤12000), image\|null, layout('text'\|'split'\|'image'), icon\|null, theme\|null}` — ko'pi bilan 50 ta. `title`, `body`, `image`dan kamida bittasi bo'lishi shart; `layout` `split`/`image` bo'lsa `image` majburiy.
 - `icon`: `lightbulb, book, star, rocket, atom, flask, calculator, compass, globe, sprout, paw, music, palette, trophy, sparkles`.
-- Mashq: `{text(markdown ≤2000, majburiy), image\|null, options(2-4 ta, har biri ≤120, bo'sh emas), correctIndex(< options.length)}` — ko'pi bilan 50 ta.
-- Markdown matnda rasm faqat `![](/uploads/board-lessons/...)` (upload-image natijasi), ko'pi bilan 3 ta; base64 (`data:image`), tashqi havola va HTML `<img>` rad etiladi.
+- Mashq: `{text(HTML, matni ≤2000 belgi, HTML ≤12000, majburiy), image\|null, options(2-4 ta, har biri ≤120, bo'sh emas), correctIndex(< options.length)}` — ko'pi bilan 50 ta.
+- HTML matnda rasm faqat `<img src="/uploads/board-lessons/...">` (upload-image natijasi), ko'pi bilan 3 ta; base64 (`data:image`) va tashqi havola rad etiladi. Saqlashda HTML tozalanadi (ruxsat etilgan teglar/uslublar: src/utils/richText.js), `font-size` olib tashlanadi.
 - 422 xatolarida `field`: `title`, `slides`, `slides[2]` (butun slayd bo'yicha), `slides[2].image`, `exercises[0].options`, `exercises[0].correctIndex` va h.k. — `slides[i]`/`exercises[i]` prefiksi bo'yicha xatoni tegishli kartaga bog'lang.
 
 ## 6. Out of Scope (deliberately not covered here)

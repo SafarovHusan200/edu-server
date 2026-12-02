@@ -27,7 +27,7 @@ router.use(authenticate, authorize('teacher', 'admin', 'superadmin'));
  *       description: "title, body yoki image'dan kamida bittasi bo'lishi kerak. layout 'split' yoki 'image' bo'lsa image majburiy."
  *       properties:
  *         title: { type: string, maxLength: 120, default: '' }
- *         body: { type: string, maxLength: 2000, default: '', description: "Markdown. Rasm: ![nom](/uploads/board-lessons/...) — faqat upload-image natijasi, ko'pi bilan 3 ta. Base64, tashqi havola va HTML <img> rad etiladi" }
+ *         body: { type: string, maxLength: 12000, default: '', description: "HTML (matni ≤2000 belgi). Rasm: <img src=\"/uploads/board-lessons/...\"> — faqat upload-image natijasi, ko'pi bilan 3 ta. Base64 va tashqi havola rad etiladi; saqlashda tozalanadi" }
  *         image: { type: string, nullable: true, description: "POST /board-lessons/upload-image natijasi" }
  *         layout: { type: string, enum: [text, split, image], default: text }
  *         icon: { type: string, nullable: true, enum: [lightbulb, book, star, rocket, atom, flask, calculator, compass, globe, sprout, paw, music, palette, trophy, sparkles] }
@@ -36,7 +36,7 @@ router.use(authenticate, authorize('teacher', 'admin', 'superadmin'));
  *       type: object
  *       required: [text, options, correctIndex]
  *       properties:
- *         text: { type: string, maxLength: 2000, description: "Markdown, ko'pi bilan 3 ta rasm (slayd body bilan bir xil qoidalar)" }
+ *         text: { type: string, maxLength: 12000, description: "HTML, ko'pi bilan 3 ta rasm (slayd body bilan bir xil qoidalar)" }
  *         image: { type: string, nullable: true }
  *         options: { type: array, minItems: 2, maxItems: 4, items: { type: string, maxLength: 120 } }
  *         correctIndex: { type: integer, minimum: 0, description: "options.length dan kichik" }
@@ -82,7 +82,7 @@ router.use(authenticate, authorize('teacher', 'admin', 'superadmin'));
  *   post:
  *     summary: Slayd yoki mashq uchun rasm yuklash
  *     tags: [BoardLessons]
- *     description: "Ruxsat: teacher, admin, superadmin. Qaytgan `image` yo'lini slayd/mashqning `image` maydoniga yozing yoki markdown matnga `![nom](image)` qilib qo'shing. Base64 ishlatmang. JPG/PNG/WEBP, 5MB gacha."
+ *     description: "Ruxsat: teacher, admin, superadmin. Qaytgan `image` yo'lini slayd/mashqning `image` maydoniga yozing yoki HTML matnga `<img src=\"image\">` qilib qo'shing. Base64 ishlatmang. JPG/PNG/WEBP, 5MB gacha."
  *     requestBody:
  *       required: true
  *       content:
