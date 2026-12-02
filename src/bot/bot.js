@@ -16,6 +16,11 @@ const {
   MINI_APP_URL,
 } = require('./miniApp');
 const { syncMiniAppMenu } = require('./telegramNotifier');
+const {
+  parseQrStartParam,
+  markQrScanned,
+  resolveQrScan,
+} = require('../modules/auth/qrLogin.service');
 
 // Test muhitida polling boshlanmaydi — aks holda testlar haqiqiy Telegram
 // serveriga ulanib, jarayon ochiq qolib ketishiga (hanging) sabab bo'lardi.
@@ -125,12 +130,91 @@ async function handleTelegramLink(telegramId, telegramUsername, token) {
   }
 }
 
+// --- QR ORQALI SAYTGA KIRISH ---
+// Saytdagi QR → "/start qr_<token>". Skanerlashning o'zi kiritmaydi: foydalanuvchi qaysi
+// qurilmadan kirilayotganini ko'rib, tugma bilan tasdiqlaydi (qrLogin.service.js).
+
+// User-Agent'dan qisqa "Chrome, Windows" ko'rinishi
+const describeDevice = (userAgent = '') => {
+  const ua = String(userAgent);
+  const browser =
+    (/Edg\//.test(ua) && 'Edge') ||
+    (/OPR\/|Opera/.test(ua) && 'Opera') ||
+    (/YaBrowser/.test(ua) && 'Yandex') ||
+    (/Firefox\//.test(ua) && 'Firefox') ||
+    (/Chrome\//.test(ua) && 'Chrome') ||
+    (/Safari\//.test(ua) && 'Safari') ||
+    null;
+  const os =
+    (/Windows/.test(ua) && 'Windows') ||
+    (/Android/.test(ua) && 'Android') ||
+    (/iPhone|iPad/.test(ua) && 'iOS') ||
+    (/Mac OS X/.test(ua) && 'macOS') ||
+    (/Linux/.test(ua) && 'Linux') ||
+    null;
+  return [browser, os].filter(Boolean).join(', ') || "Noma'lum qurilma";
+};
+
+async function handleQrScan(telegramId, token) {
+  try {
+    const user = await User.findOne({ telegramId });
+    if (!user) {
+      return bot.sendMessage(
+        telegramId,
+        "Siz hali ro'yxatdan o'tmagansiz. Avval /start bosib ro'yxatdan o'ting, keyin QR kodni qayta skanerlang."
+      );
+    }
+    if (user.isBlocked) {
+      return bot.sendMessage(telegramId, 'Kechirasiz, profilingiz bloklangan.');
+    }
+    if (!user.isVerified) {
+      return bot.sendMessage(telegramId, 'Hisobingiz hali administrator tomonidan tasdiqlanmagan.');
+    }
+
+    const session = await markQrScanned(token, telegramId);
+    if (!session) {
+      return bot.sendMessage(
+        telegramId,
+        "⌛ QR kod eskirgan yoki allaqachon ishlatilgan. Saytda QR kodni yangilab, qayta skanerlang."
+      );
+    }
+
+    return bot.sendMessage(
+      telegramId,
+      `🔐 <b>Saytga kirish so'rovi</b>\n\n` +
+        `👤 Hisob: <b>${user.name}</b>\n` +
+        `💻 Qurilma: ${describeDevice(session.userAgent)}\n\n` +
+        `Agar QR kodni hozir o'zingiz skanerlagan bo'lsangiz — tasdiqlang.\n` +
+        `⚠️ Kimdir sizdan QR kodni skanerlashni so'ragan bo'lsa — <b>rad eting</b>.`,
+      {
+        parse_mode: 'HTML',
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: '✅ Tasdiqlash', callback_data: `qr_ok_${token}` },
+              { text: '❌ Rad etish', callback_data: `qr_no_${token}` },
+            ],
+          ],
+        },
+      }
+    );
+  } catch (error) {
+    console.error('QR skanerlash xatosi:', error.message);
+    bot.sendMessage(telegramId, "Xatolik yuz berdi. Qayta urinib ko'ring.").catch(() => {});
+  }
+}
+
 // --- 1. START BUYRUG'I ---
 // Ikki xil ishlatilishi bor: oddiy "/start" (ro'yxatdan o'tish/salomlashish) va
 // "/start <token>" — profildan olingan Telegram-ulash havolasi bosilganda keladi.
 bot.onText(/\/start(?:\s+(.+))?/, async (msg, match) => {
   const telegramId = msg.from.id;
   const linkToken = match?.[1]?.trim();
+
+  const qrToken = parseQrStartParam(linkToken);
+  if (qrToken) {
+    return handleQrScan(telegramId, qrToken);
+  }
 
   if (linkToken) {
     return handleTelegramLink(telegramId, msg.from.username, linkToken);
@@ -246,6 +330,33 @@ bot.on('contact', async (msg) => {
 bot.on('callback_query', async (query) => {
   const telegramId = query.from.id;
   const data = query.data;
+
+  // QR orqali kirishni tasdiqlash/rad etish — registratsiya state'idan mustaqil
+  const qrMatch = /^qr_(ok|no)_(.+)$/.exec(data || '');
+  if (qrMatch) {
+    const approve = qrMatch[1] === 'ok';
+    const target = { chat_id: telegramId, message_id: query.message.message_id };
+    try {
+      const session = await resolveQrScan(qrMatch[2], telegramId, approve);
+      if (!session) {
+        await bot.editMessageText(
+          "⌛ QR kod eskirgan yoki allaqachon ishlatilgan. Saytda QR kodni yangilab, qayta skanerlang.",
+          target
+        );
+        return bot.answerCallbackQuery(query.id);
+      }
+      await bot.editMessageText(
+        approve
+          ? '✅ Kirish tasdiqlandi. Saytga qayting — u avtomatik ochiladi.'
+          : '❌ Kirish rad etildi. Hisobingizga hech kim kirmadi.',
+        target
+      );
+      return bot.answerCallbackQuery(query.id, { text: approve ? 'Tasdiqlandi ✅' : 'Rad etildi' });
+    } catch (error) {
+      console.error('QR tasdiqlash xatosi:', error.message);
+      return bot.answerCallbackQuery(query.id, { text: "Xatolik yuz berdi, qayta urinib ko'ring" });
+    }
+  }
 
   // "Kodni yangilash" — registratsiya state'idan mustaqil, shuning uchun eng boshda tekshiriladi
   if (data === 'refresh_otp' || data === 'refresh_app_otp') {

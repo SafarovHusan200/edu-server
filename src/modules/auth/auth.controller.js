@@ -1,4 +1,5 @@
 const authService = require('./auth.service');
+const qrLoginService = require('./qrLogin.service');
 const asyncHandler = require('../../utils/asyncHandler');
 const ApiResponse = require('../../utils/ApiResponse');
 const { requestContext } = require('../user-activity/userActivity.service');
@@ -75,6 +76,42 @@ const verifyTelegramWebApp = asyncHandler(async (req, res) => {
 });
 
 // ─────────────────────────────────────────
+// POST /api/v1/auth/qr — QR orqali kirish sessiyasini yaratish
+// ─────────────────────────────────────────
+const createQrLogin = asyncHandler(async (req, res) => {
+  const data = await qrLoginService.createQrLogin(requestContext(req));
+
+  res.status(201).json(new ApiResponse(201, 'QR kod yaratildi', data));
+});
+
+// ─────────────────────────────────────────
+// POST /api/v1/auth/qr/status — holatni so'rash (long-polling)
+// ─────────────────────────────────────────
+const QR_LONG_POLL_DEFAULT_MS = 25 * 1000;
+
+const pollQrLogin = asyncHandler(async (req, res) => {
+  const { token, pollSecret, knownStatus } = req.body;
+
+  // Brauzer so'rovni bekor qilsa (sahifa yopildi) — kutishni to'xtatamiz
+  let cancelled = false;
+  res.on('close', () => {
+    cancelled = true;
+  });
+
+  const envWait = Number(process.env.QR_LONG_POLL_MS);
+  const waitMs = Number.isFinite(envWait) && envWait >= 0 ? envWait : QR_LONG_POLL_DEFAULT_MS;
+
+  const data = await qrLoginService.pollQrLogin(
+    { token, pollSecret, knownStatus },
+    requestContext(req),
+    { waitMs, isCancelled: () => cancelled }
+  );
+
+  if (cancelled) return;
+  res.status(200).json(new ApiResponse(200, 'QR holati', data));
+});
+
+// ─────────────────────────────────────────
 // POST /api/v1/auth/logout
 // ─────────────────────────────────────────
 const logout = asyncHandler(async (req, res) => {
@@ -90,4 +127,6 @@ module.exports = {
   logout,
   verifyTelegramOtp, // ← qo'shildi
   verifyTelegramWebApp,
+  createQrLogin,
+  pollQrLogin,
 };

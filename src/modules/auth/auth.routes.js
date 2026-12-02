@@ -11,6 +11,7 @@ const {
   telegramAuthValidation,
   telegramWebAppValidation,
   verifyOtpValidation,
+  qrStatusValidation,
 } = require('./auth.validation');
 
 // ─────────────────────────────────────────
@@ -205,6 +206,69 @@ router.post(
   validate,
   authController.verifyTelegramWebApp
 );
+
+/**
+ * @swagger
+ * /auth/qr:
+ *   post:
+ *     summary: QR orqali kirish sessiyasini yaratish
+ *     tags: [Auth]
+ *     security: []
+ *     description: >
+ *       Sayt `botUrl`ni QR qilib ko'rsatadi. Foydalanuvchi uni telefonda skanerlab, botda
+ *       tasdiqlaydi. `pollSecret` faqat shu brauzerda saqlanadi — JWT'ni faqat u bilan olish mumkin.
+ *     responses:
+ *       201:
+ *         description: Sessiya yaratildi
+ *         content:
+ *           application/json:
+ *             schema:
+ *               allOf:
+ *                 - $ref: '#/components/schemas/SuccessResponse'
+ *                 - type: object
+ *                   properties:
+ *                     data:
+ *                       type: object
+ *                       properties:
+ *                         token: { type: string }
+ *                         pollSecret: { type: string }
+ *                         botUrl: { type: string, example: 'https://t.me/edu_platform_uz_bot?start=qr_xxx' }
+ *                         expiresAt: { type: string, format: date-time }
+ */
+// POST /api/v1/auth/qr
+router.post('/qr', authIpLimiter, authController.createQrLogin);
+
+/**
+ * @swagger
+ * /auth/qr/status:
+ *   post:
+ *     summary: QR sessiya holati (long-polling, ~25 soniyagacha kutadi)
+ *     tags: [Auth]
+ *     security: []
+ *     description: >
+ *       `knownStatus` berilsa, holat undan farq qilguncha (yoki ~25 soniya) javob kutadi.
+ *       Holat `approved` bo'lganda javobda `user` va `token` (JWT) bo'ladi — faqat bir marta.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [token, pollSecret]
+ *             properties:
+ *               token: { type: string }
+ *               pollSecret: { type: string }
+ *               knownStatus: { type: string, enum: [pending, scanned] }
+ *     responses:
+ *       200:
+ *         description: "status: pending | scanned | rejected | expired | approved (+ user, token)"
+ *       403: { description: 'Hisob bloklangan yoki tasdiqlanmagan' }
+ *       404: { description: 'Sessiya topilmadi' }
+ *       410: { description: 'QR koddan allaqachon foydalanilgan' }
+ *       422: { $ref: '#/components/responses/ValidationError' }
+ */
+// POST /api/v1/auth/qr/status
+router.post('/qr/status', authIpLimiter, qrStatusValidation, validate, authController.pollQrLogin);
 
 /**
  * @swagger

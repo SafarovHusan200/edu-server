@@ -115,7 +115,27 @@ const verifyOtpValidation = [
     .withMessage("Kod 6 ta raqamdan iborat bo'lishi kerak"),
 ];
 
+// QR orqali kirish: token va pollSecret — ikkalasi ham randomBytes(24) base64url (32 belgi)
+const QR_SECRET_PATTERN = /^[A-Za-z0-9_-]{32}$/;
+const qrStatusValidation = [
+  body('token')
+    .isString()
+    .bail()
+    .matches(QR_SECRET_PATTERN)
+    .withMessage("QR token noto'g'ri"),
+  body('pollSecret')
+    .isString()
+    .bail()
+    .matches(QR_SECRET_PATTERN)
+    .withMessage("QR sir noto'g'ri"),
+  body('knownStatus')
+    .optional()
+    .isIn(['pending', 'scanned'])
+    .withMessage("knownStatus faqat pending yoki scanned bo'lishi mumkin"),
+];
+
 module.exports = {
+  qrStatusValidation,
   registerValidation,
   loginValidation,
   telegramAuthValidation,
