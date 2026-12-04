@@ -268,6 +268,35 @@ describe('Stats', () => {
     expect(forbidden.status).toBe(403);
   });
 
+  test('GET /stats/payments-daily — kunlar kesimida', async () => {
+    const { user } = await createUser({ role: 'student' });
+    const now = Date.now();
+    await Payment.create([
+      { user: user._id, invoiceId: `ord_d1_${now}`, amount: 40000, purpose: 'course', status: 'success' },
+      { user: user._id, invoiceId: `ord_d2_${now}`, amount: 60000, purpose: 'course', status: 'success', method: 'balance' },
+    ]);
+    const old = await Payment.create({
+      user: user._id, invoiceId: `ord_d3_${now}`, amount: 25000, purpose: 'wallet', status: 'success',
+    });
+    await Payment.collection.updateOne(
+      { _id: old._id },
+      { $set: { createdAt: new Date(now - 3 * 86400000) } }
+    );
+
+    const { token: adminToken } = await createUser({ role: 'admin' });
+    const res = await request(app)
+      .get('/api/v1/stats/payments-daily?days=7')
+      .set('Authorization', `Bearer ${adminToken}`);
+
+    expect(res.status).toBe(200);
+    const { days } = res.body.data;
+    expect(days).toHaveLength(7);
+    expect(days[6].date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(days[6].course).toBeGreaterThanOrEqual(40000);
+    expect(days[6].course).toBeLessThan(100000); // balansdan to'langan qo'shilmagan
+    expect(days[3].wallet).toBeGreaterThanOrEqual(25000);
+  });
+
   test('GET /stats/student — o\'quvchi o\'z dashboard statistikasini oladi', async () => {
     const { user: teacher } = await createUser({ role: 'teacher' });
     const { user: student, token: studentToken } = await createUser({

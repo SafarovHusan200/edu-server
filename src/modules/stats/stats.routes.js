@@ -172,6 +172,55 @@ router.get(
 
 /**
  * @swagger
+ * /stats/payments-daily:
+ *   get:
+ *     summary: Oxirgi N kun bo'yicha muvaffaqiyatli to'lovlar (tiyinda), maqsad kesimida
+ *     tags: [Stats]
+ *     description: "Ruxsat: admin, superadmin. Kunlar Asia/Tashkent bo'yicha. Balansdan qilingan to'lovlar hisobga olinmaydi."
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: days
+ *         schema: { type: integer, default: 30, minimum: 1, maximum: 90 }
+ *     responses:
+ *       200:
+ *         description: OK
+ *         content:
+ *           application/json:
+ *             schema:
+ *               allOf:
+ *                 - $ref: '#/components/schemas/SuccessResponse'
+ *                 - type: object
+ *                   properties:
+ *                     data:
+ *                       type: object
+ *                       properties:
+ *                         days:
+ *                           type: array
+ *                           items:
+ *                             type: object
+ *                             properties:
+ *                               date: { type: string, example: '2026-12-04' }
+ *                               total: { type: integer }
+ *                               count: { type: integer }
+ *                               wallet: { type: integer }
+ *                               course: { type: integer }
+ *                               premium: { type: integer }
+ *                               donation: { type: integer }
+ *       401: { $ref: '#/components/responses/Unauthorized' }
+ *       403: { $ref: '#/components/responses/Forbidden' }
+ */
+// GET /api/v1/stats/payments-daily
+router.get(
+  '/payments-daily',
+  authenticate,
+  authorize('admin', 'superadmin'),
+  statsController.getDailyPayments
+);
+
+/**
+ * @swagger
  * /stats/student:
  *   get:
  *     summary: O'quvchi dashboard statistikasi

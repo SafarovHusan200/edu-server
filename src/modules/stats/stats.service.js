@@ -234,27 +234,39 @@ const getAdminStats = async () => {
   };
 };
 
-// GET /stats/payments-monthly — oxirgi N ta Toshkent kalendar oyi bo'yicha muvaffaqiyatli
-// to'lovlar (tiyinda), maqsad (purpose) kesimida. getAdminStats bilan bir xil qoida:
-// balansdan qilingan to'lovlar hisobga olinmaydi (ikki marta sanalmasligi uchun).
-// To'lovsiz oylar ham 0 bilan qaytadi — diagramma uzilmasligi uchun.
+// To'lovlar diagrammasi uchun: oxirgi N ta Toshkent kalendar oyi (yoki kuni) bo'yicha
+// muvaffaqiyatli to'lovlar (tiyinda), maqsad (purpose) kesimida. getAdminStats bilan bir xil
+// qoida: balansdan qilingan to'lovlar hisobga olinmaydi (ikki marta sanalmasligi uchun).
+// To'lovsiz davrlar ham 0 bilan qaytadi — diagramma uzilmasligi uchun.
 const PAYMENT_PURPOSES = ['wallet', 'course', 'premium', 'donation'];
+const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
+const pad2 = (n) => String(n).padStart(2, '0');
 
-const getMonthlyPayments = async ({ months } = {}) => {
-  const count = Math.min(Math.max(parseInt(months, 10) || 12, 1), 36);
-  const currentMonthStart = getTashkentMonthStart(new Date());
-  const shifted = new Date(currentMonthStart.getTime() + 5 * 60 * 60 * 1000);
-  const firstMonthShifted = new Date(
-    Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth() - (count - 1), 1)
-  );
-  const from = new Date(firstMonthShifted.getTime() - 5 * 60 * 60 * 1000);
+// unit: 'month' → kalitlar "2026-12", 'day' → "2026-12-04"
+const getPaymentsTimeline = async (unit, count) => {
+  const shiftedNow = new Date(Date.now() + TASHKENT_OFFSET_MS);
+  const y = shiftedNow.getUTCFullYear();
+  const m = shiftedNow.getUTCMonth();
+  const d = shiftedNow.getUTCDate();
+  // "Toshkent vaqti UTC sifatida" ko'rinishidagi i-davr boshlanishi
+  const periodStart = (i) =>
+    unit === 'month'
+      ? new Date(Date.UTC(y, m - (count - 1) + i, 1))
+      : new Date(Date.UTC(y, m, d - (count - 1) + i));
+  const keyOf = (date) =>
+    unit === 'month'
+      ? `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}`
+      : `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`;
+
+  const from = new Date(periodStart(0).getTime() - TASHKENT_OFFSET_MS);
+  const format = unit === 'month' ? '%Y-%m' : '%Y-%m-%d';
 
   const agg = await Payment.aggregate([
     { $match: { status: 'success', method: { $ne: 'balance' }, createdAt: { $gte: from } } },
     {
       $group: {
         _id: {
-          month: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: '+05:00' } },
+          key: { $dateToString: { format, date: '$createdAt', timezone: '+05:00' } },
           purpose: '$purpose',
         },
         total: { $sum: '$amount' },
@@ -263,23 +275,21 @@ const getMonthlyPayments = async ({ months } = {}) => {
     },
   ]);
 
+  const field = unit === 'month' ? 'month' : 'date';
   const rows = [];
-  const byMonth = new Map();
+  const byKey = new Map();
   for (let i = 0; i < count; i += 1) {
-    const d = new Date(
-      Date.UTC(firstMonthShifted.getUTCFullYear(), firstMonthShifted.getUTCMonth() + i, 1)
-    );
-    const month = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-    const row = { month, total: 0, count: 0 };
+    const key = keyOf(periodStart(i));
+    const row = { [field]: key, total: 0, count: 0 };
     PAYMENT_PURPOSES.forEach((p) => {
       row[p] = 0;
     });
     rows.push(row);
-    byMonth.set(month, row);
+    byKey.set(key, row);
   }
 
   agg.forEach(({ _id, total, count: c }) => {
-    const row = byMonth.get(_id.month);
+    const row = byKey.get(_id.key);
     if (!row) return;
     const purpose = PAYMENT_PURPOSES.includes(_id.purpose) ? _id.purpose : 'wallet';
     row[purpose] += total;
@@ -289,6 +299,14 @@ const getMonthlyPayments = async ({ months } = {}) => {
 
   return rows;
 };
+
+// GET /stats/payments-monthly?months=12 — 1..36 oy
+const getMonthlyPayments = async ({ months } = {}) =>
+  getPaymentsTimeline('month', Math.min(Math.max(parseInt(months, 10) || 12, 1), 36));
+
+// GET /stats/payments-daily?days=30 — 1..90 kun
+const getDailyPayments = async ({ days } = {}) =>
+  getPaymentsTimeline('day', Math.min(Math.max(parseInt(days, 10) || 30, 1), 90));
 
 // Studentning sinfiga mos, hozir ochiq (isActive + availableFrom/Until) va urinishi
 // qolgan testlar soni. Oraliq va maxAttempts har bir targetGrades yozuvida alohida
@@ -345,5 +363,6 @@ module.exports = {
   getTopTeachers,
   getAdminStats,
   getMonthlyPayments,
+  getDailyPayments,
   getStudentStats,
 };

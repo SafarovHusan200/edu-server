@@ -38,6 +38,13 @@ const getMonthlyPayments = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, "Oylik to'lovlar statistikasi", { months }));
 });
 
+// GET /api/v1/stats/payments-daily?days=30
+const getDailyPayments = asyncHandler(async (req, res) => {
+  const days = await statsService.getDailyPayments({ days: req.query.days });
+
+  res.status(200).json(new ApiResponse(200, "Kunlik to'lovlar statistikasi", { days }));
+});
+
 // GET /api/v1/stats/student
 const getStudentStats = asyncHandler(async (req, res) => {
   const stats = await statsService.getStudentStats(req.user.id);
@@ -50,5 +57,6 @@ module.exports = {
   getTopTeachers,
   getAdminStats,
   getMonthlyPayments,
+  getDailyPayments,
   getStudentStats,
 };
