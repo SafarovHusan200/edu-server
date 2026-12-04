@@ -234,6 +234,62 @@ const getAdminStats = async () => {
   };
 };
 
+// GET /stats/payments-monthly — oxirgi N ta Toshkent kalendar oyi bo'yicha muvaffaqiyatli
+// to'lovlar (tiyinda), maqsad (purpose) kesimida. getAdminStats bilan bir xil qoida:
+// balansdan qilingan to'lovlar hisobga olinmaydi (ikki marta sanalmasligi uchun).
+// To'lovsiz oylar ham 0 bilan qaytadi — diagramma uzilmasligi uchun.
+const PAYMENT_PURPOSES = ['wallet', 'course', 'premium', 'donation'];
+
+const getMonthlyPayments = async ({ months } = {}) => {
+  const count = Math.min(Math.max(parseInt(months, 10) || 12, 1), 36);
+  const currentMonthStart = getTashkentMonthStart(new Date());
+  const shifted = new Date(currentMonthStart.getTime() + 5 * 60 * 60 * 1000);
+  const firstMonthShifted = new Date(
+    Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth() - (count - 1), 1)
+  );
+  const from = new Date(firstMonthShifted.getTime() - 5 * 60 * 60 * 1000);
+
+  const agg = await Payment.aggregate([
+    { $match: { status: 'success', method: { $ne: 'balance' }, createdAt: { $gte: from } } },
+    {
+      $group: {
+        _id: {
+          month: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: '+05:00' } },
+          purpose: '$purpose',
+        },
+        total: { $sum: '$amount' },
+        count: { $sum: 1 },
+      },
+    },
+  ]);
+
+  const rows = [];
+  const byMonth = new Map();
+  for (let i = 0; i < count; i += 1) {
+    const d = new Date(
+      Date.UTC(firstMonthShifted.getUTCFullYear(), firstMonthShifted.getUTCMonth() + i, 1)
+    );
+    const month = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    const row = { month, total: 0, count: 0 };
+    PAYMENT_PURPOSES.forEach((p) => {
+      row[p] = 0;
+    });
+    rows.push(row);
+    byMonth.set(month, row);
+  }
+
+  agg.forEach(({ _id, total, count: c }) => {
+    const row = byMonth.get(_id.month);
+    if (!row) return;
+    const purpose = PAYMENT_PURPOSES.includes(_id.purpose) ? _id.purpose : 'wallet';
+    row[purpose] += total;
+    row.total += total;
+    row.count += c;
+  });
+
+  return rows;
+};
+
 // Studentning sinfiga mos, hozir ochiq (isActive + availableFrom/Until) va urinishi
 // qolgan testlar soni. Oraliq va maxAttempts har bir targetGrades yozuvida alohida
 // bo'lishi mumkin, shuning uchun nomzodlar DB'da sinf bo'yicha filtrlanib, qolgani
@@ -284,4 +340,10 @@ const getStudentStats = async (studentId) => {
   return { completedLessons, certificatesCount, rank, activeQuizzesCount };
 };
 
-module.exports = { getTeacherStats, getTopTeachers, getAdminStats, getStudentStats };
+module.exports = {
+  getTeacherStats,
+  getTopTeachers,
+  getAdminStats,
+  getMonthlyPayments,
+  getStudentStats,
+};

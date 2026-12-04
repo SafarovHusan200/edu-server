@@ -225,6 +225,49 @@ describe('Stats', () => {
     expect(forbidden.status).toBe(403);
   });
 
+  test('GET /stats/payments-monthly — oylar kesimida, balans to\'lovlarsiz', async () => {
+    const { user } = await createUser({ role: 'student' });
+    const now = Date.now();
+    const twoMonthsAgo = new Date();
+    twoMonthsAgo.setUTCDate(10);
+    twoMonthsAgo.setUTCMonth(twoMonthsAgo.getUTCMonth() - 2);
+
+    await Payment.create([
+      { user: user._id, invoiceId: `ord_m1_${now}`, amount: 100000, purpose: 'wallet', status: 'success' },
+      { user: user._id, invoiceId: `ord_m2_${now}`, amount: 50000, purpose: 'premium', status: 'success' },
+      // balansdan — hisoblanmaydi
+      { user: user._id, invoiceId: `ord_m3_${now}`, amount: 70000, purpose: 'course', status: 'success', method: 'balance' },
+      // muvaffaqiyatsiz — hisoblanmaydi
+      { user: user._id, invoiceId: `ord_m4_${now}`, amount: 90000, purpose: 'wallet', status: 'error' },
+    ]);
+    const old = await Payment.create({
+      user: user._id, invoiceId: `ord_m5_${now}`, amount: 30000, purpose: 'donation', status: 'success',
+    });
+    await Payment.collection.updateOne({ _id: old._id }, { $set: { createdAt: twoMonthsAgo } });
+
+    const { token: adminToken } = await createUser({ role: 'admin' });
+    const res = await request(app)
+      .get('/api/v1/stats/payments-monthly?months=6')
+      .set('Authorization', `Bearer ${adminToken}`);
+
+    expect(res.status).toBe(200);
+    const { months } = res.body.data;
+    expect(months).toHaveLength(6);
+
+    const current = months[5];
+    expect(current.wallet).toBeGreaterThanOrEqual(100000);
+    expect(current.premium).toBeGreaterThanOrEqual(50000);
+    expect(current.course).toBe(0);
+    expect(current.total).toBe(current.wallet + current.course + current.premium + current.donation);
+    expect(months[3].donation).toBeGreaterThanOrEqual(30000);
+
+    const { token: teacherToken } = await createUser({ role: 'teacher' });
+    const forbidden = await request(app)
+      .get('/api/v1/stats/payments-monthly')
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(forbidden.status).toBe(403);
+  });
+
   test('GET /stats/student — o\'quvchi o\'z dashboard statistikasini oladi', async () => {
     const { user: teacher } = await createUser({ role: 'teacher' });
     const { user: student, token: studentToken } = await createUser({

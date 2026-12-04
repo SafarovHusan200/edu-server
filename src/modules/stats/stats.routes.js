@@ -123,6 +123,55 @@ router.get('/admin', authenticate, authorize('admin', 'superadmin'), statsContro
 
 /**
  * @swagger
+ * /stats/payments-monthly:
+ *   get:
+ *     summary: Oxirgi N oy bo'yicha muvaffaqiyatli to'lovlar (tiyinda), maqsad kesimida
+ *     tags: [Stats]
+ *     description: "Ruxsat: admin, superadmin. Oylar Asia/Tashkent bo'yicha. Balansdan qilingan to'lovlar hisobga olinmaydi."
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: months
+ *         schema: { type: integer, default: 12, minimum: 1, maximum: 36 }
+ *     responses:
+ *       200:
+ *         description: OK
+ *         content:
+ *           application/json:
+ *             schema:
+ *               allOf:
+ *                 - $ref: '#/components/schemas/SuccessResponse'
+ *                 - type: object
+ *                   properties:
+ *                     data:
+ *                       type: object
+ *                       properties:
+ *                         months:
+ *                           type: array
+ *                           items:
+ *                             type: object
+ *                             properties:
+ *                               month: { type: string, example: '2026-12' }
+ *                               total: { type: integer }
+ *                               count: { type: integer }
+ *                               wallet: { type: integer }
+ *                               course: { type: integer }
+ *                               premium: { type: integer }
+ *                               donation: { type: integer }
+ *       401: { $ref: '#/components/responses/Unauthorized' }
+ *       403: { $ref: '#/components/responses/Forbidden' }
+ */
+// GET /api/v1/stats/payments-monthly
+router.get(
+  '/payments-monthly',
+  authenticate,
+  authorize('admin', 'superadmin'),
+  statsController.getMonthlyPayments
+);
+
+/**
+ * @swagger
  * /stats/student:
  *   get:
  *     summary: O'quvchi dashboard statistikasi
