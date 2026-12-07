@@ -24,6 +24,7 @@ const spinQuestionRoutes = require('../modules/spin-questions/spinQuestion.route
 const mediaRoutes = require('../modules/media/media.routes');
 const liveQuizRoutes = require('../modules/live-quiz/liveQuiz.routes');
 const boardLessonRoutes = require('../modules/board-lessons/boardLesson.routes');
+const zakovatRoutes = require('../modules/zakovat/zakovat.routes');
 
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
@@ -46,5 +47,6 @@ router.use('/spin-questions', spinQuestionRoutes);
 router.use('/media', mediaRoutes);
 router.use('/live-quizzes', liveQuizRoutes);
 router.use('/board-lessons', boardLessonRoutes);
+router.use('/zakovat', zakovatRoutes);
 
 module.exports = router;

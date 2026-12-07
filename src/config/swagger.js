@@ -57,6 +57,11 @@ const definition = {
       description:
         "Super-ustoz → Interaktiv dars (doska): slaydlar va mashqlar. Kurs darslari (Lessons) bilan aloqasi yo'q",
     },
+    {
+      name: 'Zakovat',
+      description:
+        "Super-ustoz → Zakovat (doska): savollar to'plamlari. Jamoalar va ballar faqat o'yin paytida doskada yuritiladi",
+    },
   ],
   components: {
     securitySchemes: {
