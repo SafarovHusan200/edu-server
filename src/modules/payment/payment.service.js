@@ -623,7 +623,7 @@ const getAllPayments = async ({ page, limit, purpose, status, userId, from, to }
 
   const [payments, total] = await Promise.all([
     Payment.find(filter)
-      .populate('user', 'name phone')
+      .populate('user', 'name phone grade role')
       .populate('course', 'title')
       .sort({ createdAt: -1 })
       .skip(skip)
