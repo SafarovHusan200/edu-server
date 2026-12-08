@@ -45,6 +45,9 @@ const frontendLinks = {
 
   // Frontend: app/(app)/teacher/quiz-shares (/teacher/quizzes/shares [id] sahifasiga tushib qolardi)
   quizShares: () => `${FRONTEND_URL}/teacher/quiz-shares`,
+
+  // Super-ustoz materiallari (dars, Zakovat, jonli viktorina) ulashish sahifasi
+  boardShares: () => `${FRONTEND_URL}/super-teacher/shares`,
 };
 
 module.exports = { FRONTEND_URL, BACKEND_URL, frontendLinks };

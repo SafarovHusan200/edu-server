@@ -25,6 +25,7 @@ const mediaRoutes = require('../modules/media/media.routes');
 const liveQuizRoutes = require('../modules/live-quiz/liveQuiz.routes');
 const boardLessonRoutes = require('../modules/board-lessons/boardLesson.routes');
 const zakovatRoutes = require('../modules/zakovat/zakovat.routes');
+const boardShareRoutes = require('../modules/board-shares/boardShare.routes');
 
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
@@ -48,5 +49,6 @@ router.use('/media', mediaRoutes);
 router.use('/live-quizzes', liveQuizRoutes);
 router.use('/board-lessons', boardLessonRoutes);
 router.use('/zakovat', zakovatRoutes);
+router.use('/board-shares', boardShareRoutes);
 
 module.exports = router;
