@@ -166,7 +166,7 @@ router.post('/generate', generateBoardLessonValidation, validate, controller.gen
  * @swagger
  * /board-lessons/slide-quiz/generate:
  *   post:
- *     summary: Slayd matnidan jonli test savollarini AI bilan tuzish (saqlanmaydi)
+ *     summary: Slayd matnidan mashq savollarini AI bilan tuzish (saqlanmaydi)
  *     tags: [BoardLessons]
  *     requestBody:
  *       required: true
@@ -182,26 +182,11 @@ router.post('/generate', generateBoardLessonValidation, validate, controller.gen
  *               subject: { type: string, nullable: true }
  *               count: { type: integer, minimum: 1, maximum: 10 }
  *     responses:
- *       200: { description: "{ questions: [{ text, options, correctIndex, timeLimit }] }" }
+ *       200: { description: "{ questions: [{ text, options, correctIndex }] }" }
  *       400: { description: Slaydda matn yetarli emas }
  */
 router.post('/slide-quiz/generate', generateSlideQuizValidation, validate, controller.generateSlideQuiz);
 
-/**
- * @swagger
- * /board-lessons/{id}/slides/{slideId}/live:
- *   post:
- *     summary: Slayddagi jonli testni boshlash (PIN qaytaradi)
- *     tags: [BoardLessons]
- *     parameters:
- *       - { $ref: '#/components/parameters/IdParam' }
- *       - { in: path, name: slideId, required: true, schema: { type: string } }
- *     responses:
- *       201: { description: "{ session: { pin, sessionId, quizTitle, totalQuestions } }" }
- *       400: { description: Slaydda savollar yo'q }
- *       404: { description: Dars yoki slayd topilmadi }
- */
-router.post('/:id/slides/:slideId/live', controller.startSlideLive);
 
 /**
  * @swagger

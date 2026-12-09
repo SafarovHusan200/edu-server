@@ -13,7 +13,6 @@ const {
   MAX_SLIDES,
   MAX_EXERCISES,
   MAX_SLIDE_QUIZ,
-  SLIDE_QUIZ_TIME,
 } = require('./boardLesson.model');
 const { checkLessonText, isOwnImage, UPLOAD_HINT } = require('./boardLesson.text');
 const { isRichTextEmpty } = require('../../utils/richText');
@@ -125,33 +124,29 @@ const lessonValidation = [
     .isIn(THEMES)
     .withMessage(`Mavzu ${THEMES.join(', ')} dan biri bo'lishi kerak`),
 
-  // ─────────────── Slayd testlari (jonli test) ───────────────
+  // ─────────────── Slayd mashqlari ───────────────
   // Bir nechta shart bitta custom() ichida — yuqoridagi .bail() izohiga qarang
   body('slides.*.quiz')
     .optional({ values: 'null' })
     .custom((quiz) => {
       if (!Array.isArray(quiz) || quiz.length > MAX_SLIDE_QUIZ) {
-        throw new Error(`Slayd testida ko'pi bilan ${MAX_SLIDE_QUIZ} ta savol bo'lishi mumkin`);
+        throw new Error(`Slayd mashqida ko'pi bilan ${MAX_SLIDE_QUIZ} ta savol bo'lishi mumkin`);
       }
       quiz.forEach((q, i) => {
         const n = `${i + 1}-savol`;
-        if (!q || typeof q !== 'object') throw new Error(`Jonli test: ${n} noto'g'ri`);
-        const textError = checkLessonText(q.text, { label: `Jonli test, ${n} matni`, required: true });
+        if (!q || typeof q !== 'object') throw new Error(`Slayd mashqi: ${n} noto'g'ri`);
+        const textError = checkLessonText(q.text, { label: `Slayd mashqi, ${n} matni`, required: true });
         if (textError) throw new Error(textError);
         const { options } = q;
         if (!Array.isArray(options) || options.length < 2 || options.length > 4) {
-          throw new Error(`Jonli test, ${n}: variantlar soni 2-4 ta bo'lishi kerak`);
+          throw new Error(`Slayd mashqi, ${n}: variantlar soni 2-4 ta bo'lishi kerak`);
         }
         if (!options.every((o) => typeof o === 'string' && o.trim() !== '' && o.trim().length <= 120)) {
-          throw new Error(`Jonli test, ${n}: variantlar bo'sh bo'lmasligi va 120 belgidan oshmasligi kerak`);
+          throw new Error(`Slayd mashqi, ${n}: variantlar bo'sh bo'lmasligi va 120 belgidan oshmasligi kerak`);
         }
         const c = q.correctIndex;
         if (typeof c !== 'number' || !Number.isInteger(c) || c < 0 || c >= options.length) {
-          throw new Error(`Jonli test, ${n}: to'g'ri javobni belgilang`);
-        }
-        const t = q.timeLimit;
-        if (t != null && (!Number.isInteger(t) || t < SLIDE_QUIZ_TIME.min || t > SLIDE_QUIZ_TIME.max)) {
-          throw new Error(`Jonli test, ${n}: vaqt ${SLIDE_QUIZ_TIME.min}-${SLIDE_QUIZ_TIME.max} soniya bo'lishi kerak`);
+          throw new Error(`Slayd mashqi, ${n}: to'g'ri javobni belgilang`);
         }
       });
       return true;
@@ -258,7 +253,7 @@ const generateBoardLessonValidation = [
     .withMessage('Izoh 300 ta belgidan oshmasligi kerak'),
 ];
 
-// POST /board-lessons/slide-quiz/generate — slayd matnidan jonli test savollari (AI)
+// POST /board-lessons/slide-quiz/generate — slayd matnidan mashq savollari (AI)
 const generateSlideQuizValidation = [
   body('title').optional({ values: 'null' }).isString().bail().trim().isLength({ max: 120 }),
   body('body')

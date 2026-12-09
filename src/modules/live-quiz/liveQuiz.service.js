@@ -3,7 +3,6 @@
 const mongoose = require('mongoose');
 const LiveQuiz = require('./liveQuiz.model');
 const LiveSession = require('./liveSession.model');
-const BoardLesson = require('../board-lessons/boardLesson.model');
 const Quiz = require('../quizzes/quiz.model');
 const Question = require('../questions/question.model');
 const { checkQuestionText } = require('./liveQuiz.text');
@@ -198,36 +197,6 @@ const startSession = async (id, user) => {
   };
 };
 
-// Interaktiv dars slaydidagi "Jonli test": savollar slaydning o'zida saqlanadi,
-// o'yin odatdagi jonli viktorina kabi ishlaydi (o'quvchilar PIN bilan qo'shiladi)
-const startSlideSession = async (lessonId, slideId, user) => {
-  if (!mongoose.isValidObjectId(lessonId)) throw new ApiError(404, 'Dars topilmadi');
-  const lesson = await BoardLesson.findById(lessonId);
-  if (!lesson) throw new ApiError(404, 'Dars topilmadi');
-  if (!STAFF_ROLES.includes(user.role) && lesson.createdBy.toString() !== user._id.toString()) {
-    throw new ApiError(403, 'Bu dars sizga tegishli emas');
-  }
-  const slide = mongoose.isValidObjectId(slideId) ? lesson.slides.id(slideId) : null;
-  if (!slide) throw new ApiError(404, 'Slayd topilmadi');
-  if (!slide.quiz?.length) throw new ApiError(400, "Bu slaydda jonli test savollari yo'q");
-
-  const title = slide.title?.trim() ? `${lesson.title}: ${slide.title.trim()}` : lesson.title;
-  const game = gameManager.createGame({
-    quiz: { _id: lesson._id, title: title.slice(0, 200), questions: slide.quiz },
-    hostId: user._id,
-    boardLessonId: lesson._id,
-    emit: (...args) => emitter(...args),
-    onFinish: saveSessionResult,
-  });
-
-  return {
-    pin: game.pin,
-    sessionId: game.sessionId,
-    quizTitle: game.quizTitle,
-    totalQuestions: game.questions.length,
-  };
-};
-
 // Ishtirokchi sahifasi PIN kiritilganda — o'yin bor-yo'qligini va qo'shilish mumkinligini tekshiradi
 const getSessionByPin = (pin) => {
   const game = gameManager.getGame(pin);
@@ -275,7 +244,6 @@ const saveSessionResult = async (game, ranking) => {
 
   return LiveSession.create({
     quiz: game.quizId,
-    boardLesson: game.boardLessonId ?? null,
     host: game.hostId,
     sessionId: game.sessionId,
     pin: game.pin,
@@ -337,7 +305,6 @@ module.exports = {
   deleteQuiz,
   importFromQuiz,
   startSession,
-  startSlideSession,
   getSessionByPin,
   saveSessionResult,
   getQuizResults,

@@ -14,9 +14,8 @@ const ICONS = [
 ];
 const MAX_SLIDES = 50;
 const MAX_EXERCISES = 50;
-// Slayd ichidagi "Jonli test" savollari (shu slayd mavzusini mustahkamlash uchun)
+// Slayd ichidagi mashq testi: slayd tushuntirilgach, doskada shu yerning o'zida yechiladi
 const MAX_SLIDE_QUIZ = 10;
-const SLIDE_QUIZ_TIME = { min: 5, max: 120, default: 20 };
 
 const slideQuizQuestionSchema = new mongoose.Schema(
   {
@@ -30,13 +29,6 @@ const slideQuizQuestionSchema = new mongoose.Schema(
       },
     },
     correctIndex: { type: Number, required: true, min: 0, max: 3 },
-    // Javob berish uchun vaqt (soniya)
-    timeLimit: {
-      type: Number,
-      default: SLIDE_QUIZ_TIME.default,
-      min: SLIDE_QUIZ_TIME.min,
-      max: SLIDE_QUIZ_TIME.max,
-    },
   },
   { _id: true }
 );
@@ -59,13 +51,13 @@ const slideSchema = new mongoose.Schema(
     icon: { type: String, enum: [...ICONS, null], default: null },
     // null — darsning umumiy mavzusi ishlatiladi
     theme: { type: String, enum: [...THEMES, null], default: null },
-    // Doskada shu slayddan boshlanadigan jonli test (o'quvchilar telefondan qatnashadi)
+    // Shu slayd bo'yicha mashq testi (ixtiyoriy) — doskada "Mashq" tugmasi bilan ochiladi
     quiz: {
       type: [slideQuizQuestionSchema],
       default: [],
       validate: {
         validator: (arr) => arr.length <= MAX_SLIDE_QUIZ,
-        message: `Slayd testida ${MAX_SLIDE_QUIZ} tadan ko'p savol bo'lmasligi kerak`,
+        message: `Slayd mashqida ${MAX_SLIDE_QUIZ} tadan ko'p savol bo'lmasligi kerak`,
       },
     },
   },
@@ -148,4 +140,3 @@ module.exports.ICONS = ICONS;
 module.exports.MAX_SLIDES = MAX_SLIDES;
 module.exports.MAX_EXERCISES = MAX_EXERCISES;
 module.exports.MAX_SLIDE_QUIZ = MAX_SLIDE_QUIZ;
-module.exports.SLIDE_QUIZ_TIME = SLIDE_QUIZ_TIME;

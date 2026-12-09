@@ -2,7 +2,6 @@
 
 const boardLessonService = require('./boardLesson.service');
 const { generateLessonDraft, generateSlideQuiz } = require('./boardLesson.ai');
-const liveQuizService = require('../live-quiz/liveQuiz.service');
 const asyncHandler = require('../../utils/asyncHandler');
 const ApiResponse = require('../../utils/ApiResponse');
 const ApiError = require('../../utils/ApiError');
@@ -52,17 +51,11 @@ const generateDraft = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, 'Dars qoralamasi tayyor', { draft }));
 });
 
-// POST /api/v1/board-lessons/slide-quiz/generate — slayd matnidan jonli test savollari (saqlanmaydi)
+// POST /api/v1/board-lessons/slide-quiz/generate — slayd matnidan mashq savollari (saqlanmaydi)
 const generateSlideQuiz_ = asyncHandler(async (req, res) => {
   const { title, body, grade, subject, count } = req.body;
   const questions = await generateSlideQuiz({ title, body, grade, subject, count });
   res.status(200).json(new ApiResponse(200, 'Savollar tayyor', { questions }));
-});
-
-// POST /api/v1/board-lessons/:id/slides/:slideId/live — slayd testidan jonli o'yin
-const startSlideLive = asyncHandler(async (req, res) => {
-  const session = await liveQuizService.startSlideSession(req.params.id, req.params.slideId, req.user);
-  res.status(201).json(new ApiResponse(201, "Jonli o'yin yaratildi", { session }));
 });
 
 // POST /api/v1/board-lessons/upload-image
@@ -80,6 +73,5 @@ module.exports = {
   duplicateLesson,
   generateDraft,
   generateSlideQuiz: generateSlideQuiz_,
-  startSlideLive,
   uploadImage,
 };

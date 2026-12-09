@@ -6,9 +6,7 @@ const mongoose = require('mongoose');
 
 const liveSessionSchema = new mongoose.Schema(
   {
-    // Slayd testida — dars id'si (alohida LiveQuiz yo'q), boardLesson ham to'ldiriladi
     quiz: { type: mongoose.Schema.Types.ObjectId, ref: 'LiveQuiz', required: true },
-    boardLesson: { type: mongoose.Schema.Types.ObjectId, ref: 'BoardLesson', default: null },
     host: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 
     // O'yin paytidagi identifikator (doska "Batafsil natijalar" havolasi shuni ishlatadi)
