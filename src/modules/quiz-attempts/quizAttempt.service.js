@@ -92,6 +92,20 @@ const awardQuizDiamonds = async (attempt, quizTitle, teacherName) => {
 // ─────────────────────────────────────────
 // START ATTEMPT
 // ─────────────────────────────────────────
+// quiz.questionsPerAttempt bo'lsa — barcha savollardan shuncha tasodifiy savol (Fisher–Yates).
+// Savollar yetarli bo'lmasa undefined: urinishga hammasi tushadi
+const pickAttemptQuestions = async (quiz) => {
+  const limit = quiz.questionsPerAttempt;
+  if (!limit) return undefined;
+  const ids = (await Question.find({ quiz: quiz._id }).select('_id').lean()).map((q) => q._id);
+  if (ids.length <= limit) return undefined;
+  for (let i = ids.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  return ids.slice(0, limit);
+};
+
 const startAttempt = async (quizId, studentId) => {
   const quiz = await Quiz.findById(quizId).populate('createdBy', 'tarif');
   if (!quiz) throw new ApiError(404, 'Quiz topilmadi');
@@ -159,6 +173,7 @@ const startAttempt = async (quizId, studentId) => {
     quiz: quizId,
     student: studentId,
     attemptNumber: attemptCount + 1,
+    questions: await pickAttemptQuestions(quiz),
     startedAt: new Date(),
   });
 
@@ -246,7 +261,9 @@ const finalizeAttempt = async (
   { autoSubmitReason = null, submittedAt = new Date() } = {}
 ) => {
   const studentId = attempt.student;
-  const questions = await Question.find({ quiz: attempt.quiz });
+  // Tasodifiy tanlangan savollar bo'lsa — faqat ular baholanadi (jami ball ham shulardan)
+  const picked = attempt.questions?.length ? { _id: { $in: attempt.questions } } : {};
+  const questions = await Question.find({ quiz: attempt.quiz, ...picked });
 
   let totalPoints = 0;
   let earnedPoints = 0;

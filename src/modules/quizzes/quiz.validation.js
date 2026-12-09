@@ -36,6 +36,12 @@ const quizValidation = [
     .isInt({ min: 1 })
     .withMessage("maxAttempts kamida 1 bo'lishi kerak"),
 
+  body('questionsPerAttempt')
+    .optional({ values: 'null' })
+    .isInt({ min: 1, max: 500 })
+    .withMessage("questionsPerAttempt 1-500 oralig'ida bo'lishi kerak")
+    .toInt(),
+
   body('timeLimit')
     .notEmpty()
     .withMessage('timeLimit kiritilishi shart')

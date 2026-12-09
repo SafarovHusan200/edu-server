@@ -16,6 +16,13 @@ const quizAttemptSchema = new mongoose.Schema(
       required: true,
     },
 
+    // quiz.questionsPerAttempt bo'lsa — shu urinish uchun tasodifiy tanlangan savollar.
+    // Bo'sh — testdagi barcha savollar (eski urinishlar ham shunday)
+    questions: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Question' }],
+      default: undefined,
+    },
+
     // Har bir savolga javob
     answers: [
       {

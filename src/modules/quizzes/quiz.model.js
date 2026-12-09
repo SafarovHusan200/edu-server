@@ -108,6 +108,11 @@ const quizSchema = new mongoose.Schema(
     // (boshqa tab/oyna, to'liq ekrandan chiqish) aniqlaydi va attempt.violations'ga yozadi.
     // maxViolations — shuncha qoidabuzarlikdan keyin test avtomatik yakunlanadi
     // (0 — avtomatik yakunlanmaydi, faqat ogohlantiriladi va o'qituvchiga ko'rsatiladi)
+    // Har bir urinishda o'quvchiga tushadigan savollar soni: testdagi savollardan
+    // tasodifiy tanlanadi (o'quvchilar bir-biridan ko'chirmasligi uchun).
+    // null — barcha savollar beriladi
+    questionsPerAttempt: { type: Number, default: null, min: 1 },
+
     antiCheat: {
       enabled: { type: Boolean, default: true },
       maxViolations: { type: Number, default: 3, min: 0, max: 20 },

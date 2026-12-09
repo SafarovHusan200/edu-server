@@ -120,6 +120,7 @@ const acceptShare = async (shareId, toTeacherId) => {
     maxAttempts: originalQuiz.maxAttempts,
     timeLimit: originalQuiz.timeLimit,
     antiCheat: originalQuiz.antiCheat,
+    questionsPerAttempt: originalQuiz.questionsPerAttempt,
     availableFrom: null,
     availableUntil: null,
     targetGrades: originalQuiz.targetGrades,

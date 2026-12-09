@@ -367,7 +367,7 @@ const getQuizByIdWithAnswers = async (quizId) => {
 const QUIZ_UPDATABLE_FIELDS = [
   'title', 'description', 'targetType', 'targetId', 'passingScore', 'maxAttempts',
   'timeLimit', 'targetGrades', 'availableFrom', 'availableUntil', 'isActive',
-  'antiCheat',
+  'antiCheat', 'questionsPerAttempt',
 ];
 // quiz (savolni boshqa quiz'ga ko'chirish) o'zgartirilmaydi
 const QUESTION_UPDATABLE_FIELDS = ['text', 'type', 'options', 'correctAnswer', 'sampleAnswer', 'points', 'order'];
@@ -395,11 +395,34 @@ const updateQuiz = async (quizId, userId, rawUpdate) => {
     throw new ApiError(400, 'Kamida 1 ta sinf (masalan 3-A) tanlanishi shart');
   }
 
-  if (updateData.isActive) {
+  // PATCH'da validator yo'q: bo'sh qiymat — "barcha savollar", aks holda musbat butun son
+  const perAttemptChanged = 'questionsPerAttempt' in updateData;
+  if (perAttemptChanged) {
+    const raw = updateData.questionsPerAttempt;
+    if (raw === null || raw === '' || raw === undefined) {
+      updateData.questionsPerAttempt = null;
+    } else if (!Number.isInteger(Number(raw)) || Number(raw) < 1) {
+      throw new ApiError(400, "Har bir o'quvchiga tushadigan savollar soni musbat butun son bo'lishi kerak");
+    } else {
+      updateData.questionsPerAttempt = Number(raw);
+    }
+  }
+
+  // Faol testda har bir o'quvchiga tushadigan savollar ham minimal sondan kam bo'lmasin
+  if (updateData.isActive || (quiz.isActive && updateData.isActive !== false && perAttemptChanged)) {
     const targetGrades = updateData.targetGrades ?? quiz.targetGrades;
     const strictestNumber = getStrictestGradeNumber(targetGrades);
     const minQuestions = getMinQuestions(strictestNumber);
     const questionCount = await Question.countDocuments({ quiz: quizId });
+    const perAttempt = perAttemptChanged ? updateData.questionsPerAttempt : quiz.questionsPerAttempt;
+
+    if (perAttempt && perAttempt < minQuestions && questionCount >= minQuestions) {
+      const tier = getGradeTierLabel(strictestNumber);
+      throw new ApiError(
+        400,
+        `${tier} uchun har bir o'quvchiga kamida ${minQuestions} ta savol tushishi kerak, hozir ${perAttempt} ta`
+      );
+    }
 
     if (questionCount < minQuestions) {
       const tier = getGradeTierLabel(strictestNumber);
