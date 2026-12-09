@@ -14,6 +14,7 @@ const {
   createBoardLessonValidation,
   updateBoardLessonValidation,
   generateBoardLessonValidation,
+  generateSlideQuizValidation,
 } = require('./boardLesson.validation');
 
 router.use(authenticate, authorize('teacher', 'admin', 'superadmin'));
@@ -160,6 +161,47 @@ router.post('/upload-image', uploadImage('board-lessons').single('image'), contr
  */
 // /:id dan OLDIN ro'yxatdan o'tkazilishi shart
 router.post('/generate', generateBoardLessonValidation, validate, controller.generateDraft);
+
+/**
+ * @swagger
+ * /board-lessons/slide-quiz/generate:
+ *   post:
+ *     summary: Slayd matnidan jonli test savollarini AI bilan tuzish (saqlanmaydi)
+ *     tags: [BoardLessons]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [count]
+ *             properties:
+ *               title: { type: string }
+ *               body: { type: string, description: Slayd matni (HTML) }
+ *               grade: { type: integer, nullable: true }
+ *               subject: { type: string, nullable: true }
+ *               count: { type: integer, minimum: 1, maximum: 10 }
+ *     responses:
+ *       200: { description: "{ questions: [{ text, options, correctIndex, timeLimit }] }" }
+ *       400: { description: Slaydda matn yetarli emas }
+ */
+router.post('/slide-quiz/generate', generateSlideQuizValidation, validate, controller.generateSlideQuiz);
+
+/**
+ * @swagger
+ * /board-lessons/{id}/slides/{slideId}/live:
+ *   post:
+ *     summary: Slayddagi jonli testni boshlash (PIN qaytaradi)
+ *     tags: [BoardLessons]
+ *     parameters:
+ *       - { $ref: '#/components/parameters/IdParam' }
+ *       - { in: path, name: slideId, required: true, schema: { type: string } }
+ *     responses:
+ *       201: { description: "{ session: { pin, sessionId, quizTitle, totalQuestions } }" }
+ *       400: { description: Slaydda savollar yo'q }
+ *       404: { description: Dars yoki slayd topilmadi }
+ */
+router.post('/:id/slides/:slideId/live', controller.startSlideLive);
 
 /**
  * @swagger

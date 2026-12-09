@@ -55,10 +55,12 @@ const calcPoints = ({ correct, elapsedMs, timeLimitSec, multiplier }) => {
 };
 
 class LiveGame {
-  constructor({ pin, quiz, hostId, emit, onFinish }) {
+  constructor({ pin, quiz, hostId, emit, onFinish, boardLessonId = null }) {
     this.pin = pin;
     this.sessionId = crypto.randomUUID();
     this.quizId = quiz._id.toString();
+    // Interaktiv dars slaydidan boshlangan o'yin bo'lsa — o'sha dars (natija tarixida ko'rinadi)
+    this.boardLessonId = boardLessonId ? boardLessonId.toString() : null;
     this.quizTitle = quiz.title;
     this.hostId = hostId.toString();
     // O'yin boshlangandan keyin savollar tahrirlansa ham bu o'yin o'zgarmasligi uchun nusxa

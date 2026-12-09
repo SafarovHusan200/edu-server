@@ -14,6 +14,38 @@ const ICONS = [
 ];
 const MAX_SLIDES = 50;
 const MAX_EXERCISES = 50;
+// Slayd ichidagi "Jonli test" savollari (shu slayd mavzusini mustahkamlash uchun)
+const MAX_SLIDE_QUIZ = 10;
+const SLIDE_QUIZ_TIME = { min: 5, max: 120, default: 20 };
+
+const slideQuizQuestionSchema = new mongoose.Schema(
+  {
+    // HTML — slayd matni bilan bir xil qoidalar (tozalanadi)
+    text: { type: String, required: true, trim: true, maxlength: HTML_MAX_LENGTH, set: sanitizeLessonText },
+    options: {
+      type: [{ type: String, trim: true, maxlength: 120 }],
+      validate: {
+        validator: (arr) => Array.isArray(arr) && arr.length >= 2 && arr.length <= 4,
+        message: "Variantlar soni 2-4 ta bo'lishi kerak",
+      },
+    },
+    correctIndex: { type: Number, required: true, min: 0, max: 3 },
+    // Javob berish uchun vaqt (soniya)
+    timeLimit: {
+      type: Number,
+      default: SLIDE_QUIZ_TIME.default,
+      min: SLIDE_QUIZ_TIME.min,
+      max: SLIDE_QUIZ_TIME.max,
+    },
+  },
+  { _id: true }
+);
+
+slideQuizQuestionSchema.pre('validate', function () {
+  if (this.options && this.correctIndex >= this.options.length) {
+    this.invalidate('correctIndex', "correctIndex variantlar sonidan kichik bo'lishi kerak");
+  }
+});
 
 const slideSchema = new mongoose.Schema(
   {
@@ -27,6 +59,15 @@ const slideSchema = new mongoose.Schema(
     icon: { type: String, enum: [...ICONS, null], default: null },
     // null — darsning umumiy mavzusi ishlatiladi
     theme: { type: String, enum: [...THEMES, null], default: null },
+    // Doskada shu slayddan boshlanadigan jonli test (o'quvchilar telefondan qatnashadi)
+    quiz: {
+      type: [slideQuizQuestionSchema],
+      default: [],
+      validate: {
+        validator: (arr) => arr.length <= MAX_SLIDE_QUIZ,
+        message: `Slayd testida ${MAX_SLIDE_QUIZ} tadan ko'p savol bo'lmasligi kerak`,
+      },
+    },
   },
   { _id: true }
 );
@@ -106,3 +147,5 @@ module.exports.LAYOUTS = LAYOUTS;
 module.exports.ICONS = ICONS;
 module.exports.MAX_SLIDES = MAX_SLIDES;
 module.exports.MAX_EXERCISES = MAX_EXERCISES;
+module.exports.MAX_SLIDE_QUIZ = MAX_SLIDE_QUIZ;
+module.exports.SLIDE_QUIZ_TIME = SLIDE_QUIZ_TIME;
