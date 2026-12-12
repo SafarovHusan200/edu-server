@@ -32,8 +32,8 @@ const registerValidation = [
     .notEmpty()
     .withMessage('Role kiritilishi shart')
     .bail()
-    .isIn(['student', 'teacher'])
-    .withMessage("Role faqat student yoki teacher bo'lishi mumkin"),
+    .isIn(['student', 'teacher', 'parent'])
+    .withMessage("Role faqat student, teacher yoki parent bo'lishi mumkin"),
 
   body('grade.number')
     .if(body('role').equals('student'))

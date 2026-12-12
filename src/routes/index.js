@@ -26,6 +26,7 @@ const liveQuizRoutes = require('../modules/live-quiz/liveQuiz.routes');
 const boardLessonRoutes = require('../modules/board-lessons/boardLesson.routes');
 const zakovatRoutes = require('../modules/zakovat/zakovat.routes');
 const boardShareRoutes = require('../modules/board-shares/boardShare.routes');
+const parentRoutes = require('../modules/parents/parent.routes');
 
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
@@ -50,5 +51,6 @@ router.use('/live-quizzes', liveQuizRoutes);
 router.use('/board-lessons', boardLessonRoutes);
 router.use('/zakovat', zakovatRoutes);
 router.use('/board-shares', boardShareRoutes);
+router.use('/parents', parentRoutes);
 
 module.exports = router;

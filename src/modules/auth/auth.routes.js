@@ -55,7 +55,7 @@ const validate = (req, res, next) => {
  *               name: { type: string, minLength: 2, maxLength: 50, example: 'Aliyev Vali' }
  *               phone: { type: string, example: '+998901234567' }
  *               password: { type: string, minLength: 6, format: password }
- *               role: { type: string, enum: [student, teacher] }
+ *               role: { type: string, enum: [student, teacher, parent] }
  *               grade:
  *                 type: object
  *                 description: role='student' bo'lsa majburiy

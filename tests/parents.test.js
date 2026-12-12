@@ -1,0 +1,168 @@
+const request = require('supertest');
+const app = require('../src/app');
+const Quiz = require('../src/modules/quizzes/quiz.model');
+const QuizAttempt = require('../src/modules/quiz-attempts/quizAttempt.model');
+const ParentLink = require('../src/modules/parents/parentLink.model');
+const ParentLinkCode = require('../src/modules/parents/parentLinkCode.model');
+const { createUser } = require('./helpers');
+
+const URL = '/api/v1/parents';
+const auth = (req, token) => req.set('Authorization', `Bearer ${token}`);
+const get = (path, token) => auth(request(app).get(`${URL}${path}`), token);
+const post = (path, token, body = {}) => auth(request(app).post(`${URL}${path}`), token).send(body);
+const del = (path, token) => auth(request(app).delete(`${URL}${path}`), token);
+
+const makeAttempt = async (studentId, teacherId, overrides = {}) => {
+  const quiz = await Quiz.create({
+    title: overrides.title ?? 'Matematika testi',
+    targetType: 'standalone',
+    createdBy: teacherId,
+    passingScore: 60,
+    timeLimit: 30,
+    targetGrades: [{ number: 5, letter: null }],
+  });
+  return QuizAttempt.create({
+    quiz: quiz._id,
+    student: studentId,
+    attemptNumber: 1,
+    totalPoints: 10,
+    earnedPoints: overrides.earnedPoints ?? 8,
+    scorePercent: overrides.scorePercent ?? 80,
+    passed: overrides.passed ?? true,
+    status: overrides.status ?? 'reviewed',
+    startedAt: new Date(Date.now() - 10 * 60 * 1000),
+    submittedAt: new Date(),
+  });
+};
+
+describe('Ota-onalar', () => {
+  test("ota-ona ro'yxatdan o'ta oladi (tasdiqlanmagan holda)", async () => {
+    const res = await request(app)
+      .post('/api/v1/auth/register')
+      .send({ name: 'Ota Ona', phone: '998911112233', password: 'secret123', role: 'parent' });
+    expect(res.status).toBe(201);
+    expect(res.body.data.user).toMatchObject({ role: 'parent', isVerified: false });
+  });
+
+  test("o'quvchi kod yaratadi, ota-ona kod bilan ulanadi va natijalarni ko'radi", async () => {
+    const { user: student, token: studentToken } = await createUser({ name: 'Ali' });
+    const { user: parent, token: parentToken } = await createUser({ role: 'parent', name: 'Ota' });
+    const { user: teacher } = await createUser({ role: 'teacher', name: 'Ustoz' });
+
+    expect((await get('/my-code', studentToken)).body.data.code).toBeNull();
+
+    const created = await post('/my-code', studentToken);
+    expect(created.status).toBe(201);
+    const { code } = created.body.data.code;
+    expect(code).toMatch(ParentLinkCode.CODE_PATTERN);
+
+    // Qayta yaratilsa eski kod bekor bo'ladi
+    const regenerated = await post('/my-code', studentToken);
+    const newCode = regenerated.body.data.code.code;
+    expect(await ParentLinkCode.countDocuments({ student: student._id })).toBe(1);
+    if (newCode !== code) {
+      expect((await post('/link', parentToken, { code })).status).toBe(400);
+    }
+
+    const linked = await post('/link', parentToken, { code: newCode.toLowerCase() });
+    expect(linked.status).toBe(201);
+    expect(linked.body.data.child).toMatchObject({ name: 'Ali' });
+
+    // Kod bir martalik
+    expect(await ParentLinkCode.countDocuments({ student: student._id })).toBe(0);
+
+    await makeAttempt(student._id, teacher._id, { scorePercent: 80, passed: true });
+    await makeAttempt(student._id, teacher._id, { scorePercent: 40, passed: false, earnedPoints: 4 });
+    await makeAttempt(student._id, teacher._id, { status: 'submitted', scorePercent: 0, passed: false });
+
+    const children = await get('/children', parentToken);
+    expect(children.status).toBe(200);
+    expect(children.body.data.children).toHaveLength(1);
+    expect(children.body.data.children[0].quizStats).toMatchObject({
+      finishedCount: 3,
+      gradedCount: 2,
+      averageScore: 60,
+      passedCount: 1,
+      pendingReviewCount: 1,
+    });
+
+    const summary = await get(`/children/${student._id}`, parentToken);
+    expect(summary.status).toBe(200);
+    expect(summary.body.data.child.name).toBe('Ali');
+    expect(summary.body.data.activity).toHaveLength(14);
+    expect(summary.body.data.activity.at(-1).attempts).toBe(3);
+    expect(summary.body.data.recentAttempts[0].quiz.teacher.name).toBe('Ustoz');
+    expect(summary.body.data.stats).toHaveProperty('certificatesCount');
+    // Ota-onaga o'quvchining javoblari yoki telefon raqami berilmaydi
+    expect(summary.body.data.child.phone).toBeUndefined();
+    expect(summary.body.data.recentAttempts[0].answers).toBeUndefined();
+
+    const attempts = await get(`/children/${student._id}/attempts?limit=2`, parentToken);
+    expect(attempts.body.data.attempts).toHaveLength(2);
+    expect(attempts.body.data.meta).toMatchObject({ total: 3, totalPages: 2 });
+
+    // O'quvchi ulangan ota-onani ko'radi
+    const myParents = await get('/my-parents', studentToken);
+    expect(myParents.body.data.parents[0].parent).toMatchObject({ name: 'Ota', phone: parent.phone });
+  });
+
+  test("ota-ona begona o'quvchining ma'lumotini ko'ra olmaydi, rollar cheklangan", async () => {
+    const { user: student, token: studentToken } = await createUser();
+    const { token: parentToken } = await createUser({ role: 'parent' });
+    const { token: teacherToken } = await createUser({ role: 'teacher' });
+
+    expect((await get(`/children/${student._id}`, parentToken)).status).toBe(404);
+    expect((await get(`/children/${student._id}/attempts`, parentToken)).status).toBe(404);
+    expect((await get('/children', studentToken)).status).toBe(403);
+    expect((await post('/my-code', parentToken)).status).toBe(403);
+    expect((await get('/children', teacherToken)).status).toBe(403);
+    expect((await post('/link', parentToken, { code: 'ABCDEF' })).status).toBe(400);
+
+    // Ota-ona test topshira olmaydi
+    const quizStart = await auth(request(app).post(`/api/v1/quizzes/${student._id}/start`), parentToken);
+    expect(quizStart.status).toBe(403);
+  });
+
+  test("admin telefon raqam orqali ulaydi va uzadi, limitlar ishlaydi", async () => {
+    const { user: student } = await createUser();
+    const { user: p1, token: p1Token } = await createUser({ role: 'parent' });
+    const { user: p2 } = await createUser({ role: 'parent' });
+    const { user: p3 } = await createUser({ role: 'parent' });
+    const { token: adminToken } = await createUser({ role: 'admin' });
+
+    const linked = await post('/links', adminToken, { parentPhone: p1.phone, studentPhone: student.phone });
+    expect(linked.status).toBe(201);
+    expect(linked.body.data.link).toMatchObject({ via: 'admin' });
+
+    expect((await post('/links', adminToken, { parentId: p1._id, studentId: student._id })).status).toBe(400);
+    expect((await post('/links', adminToken, { parentId: p2._id, studentId: student._id })).status).toBe(201);
+    // Limit: bitta o'quvchiga 2 ta ota-ona
+    expect((await post('/links', adminToken, { parentId: p3._id, studentId: student._id })).status).toBe(400);
+    // Rollar tekshiriladi
+    expect((await post('/links', adminToken, { parentId: student._id, studentId: p3._id })).status).toBe(400);
+    expect((await post('/links', adminToken, { studentId: student._id })).status).toBe(422);
+    expect((await post('/links', p1Token, { parentId: p1._id, studentId: student._id })).status).toBe(403);
+
+    const list = await get(`/links?student=${student._id}`, adminToken);
+    expect(list.body.data.links).toHaveLength(2);
+
+    expect((await del(`/links/${linked.body.data.link._id}`, adminToken)).status).toBe(200);
+    expect((await get('/children', p1Token)).body.data.children).toHaveLength(0);
+
+    // Ota-ona o'zi ham uza oladi
+    const { token: p2Token } = { token: p2.generateJwtToken() };
+    expect((await del(`/children/${student._id}`, p2Token)).status).toBe(200);
+    expect(await ParentLink.countDocuments({ student: student._id })).toBe(0);
+  });
+
+  test("o'quvchining roli o'zgarsa bog'lanishlar o'chiriladi", async () => {
+    const { user: student } = await createUser();
+    const { user: parent } = await createUser({ role: 'parent' });
+    const { token: adminToken } = await createUser({ role: 'superadmin' });
+    await ParentLink.create({ parent: parent._id, student: student._id, via: 'admin' });
+
+    const res = await auth(request(app).patch(`/api/v1/users/${student._id}`), adminToken).send({ role: 'teacher' });
+    expect(res.status).toBe(200);
+    expect(await ParentLink.countDocuments({ student: student._id })).toBe(0);
+  });
+});

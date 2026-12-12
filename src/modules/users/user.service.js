@@ -6,6 +6,8 @@ const path = require('path');
 const User = require('./user.model');
 const Course = require('../courses/course.model');
 const TelegramLinkToken = require('../auth/telegramLinkToken.model');
+const ParentLink = require('../parents/parentLink.model');
+const ParentLinkCode = require('../parents/parentLinkCode.model');
 const notificationService = require('../notifications/notification.service');
 const { syncMiniAppMenu } = require('../../bot/telegramNotifier');
 const ApiError = require('../../utils/ApiError');
@@ -18,6 +20,14 @@ const AVATAR_PUBLIC_PREFIX = '/uploads/avatars/';
 const AVATARS_DIR = path.resolve(UPLOADS_ROOT, 'avatars');
 
 const TELEGRAM_LINK_TTL_MS = 5 * 60 * 1000; // 5 daqiqa
+
+// Ota-ona ↔ o'quvchi bog'lanishlari faqat role='parent' va role='student' uchun ma'noli —
+// rol o'zgarsa yoki foydalanuvchi o'chirilsa, uning bog'lanishlari va kodi tozalanadi
+const removeParentLinks = (userId) =>
+  Promise.all([
+    ParentLink.deleteMany({ $or: [{ parent: userId }, { student: userId }] }),
+    ParentLinkCode.deleteMany({ student: userId }),
+  ]);
 
 // Sinf (grade) bu yerda o'zgartirilmaydi — faqat admin/o'qituvchi PATCH /users/:id orqali
 const updateMe = async (userId, { name }) => {
@@ -299,7 +309,10 @@ const updateUser = async (id, { name, phone, role, tarif, grade }, actorId = nul
 
   await user.save();
   await logUserUpdate(user, before, actorId);
-  if (before.role !== user.role) syncMiniAppMenu(user);
+  if (before.role !== user.role) {
+    syncMiniAppMenu(user);
+    await removeParentLinks(user._id);
+  }
   return user;
 };
 
@@ -348,6 +361,7 @@ const deleteUser = async (id, requesterId) => {
   }
 
   await user.deleteOne();
+  await removeParentLinks(user._id);
 };
 
 // POST /users/me/telegram/link — profildan bog'lash uchun bir martalik token

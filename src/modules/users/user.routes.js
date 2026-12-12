@@ -314,7 +314,7 @@ router.get(
  *     tags: [Users]
  *     description: "Ruxsat: admin, superadmin"
  *     parameters:
- *       - { name: role, in: query, schema: { type: string, enum: [student, teacher, admin, superadmin] } }
+ *       - { name: role, in: query, schema: { type: string, enum: [student, teacher, parent, admin, superadmin] } }
  *       - { name: isVerified, in: query, schema: { type: boolean }, description: "false — tasdiqlashni kutayotgan userlarni ko'rish uchun" }
  *       - { name: isBlocked, in: query, schema: { type: boolean }, description: "Admin paneldagi \"Bloklangan\" tabi uchun" }
  *       - { name: search, in: query, schema: { type: string } }
@@ -354,7 +354,7 @@ router.get(
  *               name: { type: string, minLength: 2, maxLength: 50 }
  *               phone: { type: string }
  *               password: { type: string, format: password, minLength: 6 }
- *               role: { type: string, enum: [student, teacher, admin, superadmin] }
+ *               role: { type: string, enum: [student, teacher, parent, admin, superadmin] }
  *               tarif: { type: string, enum: [standart, premium] }
  *               grade:
  *                 type: object
@@ -400,7 +400,7 @@ router.post(
  *     parameters:
  *       - { name: page, in: query, schema: { type: integer, default: 1 } }
  *       - { name: limit, in: query, schema: { type: integer, default: 10 } }
- *       - { name: role, in: query, schema: { type: string, enum: [student, teacher, admin, superadmin] } }
+ *       - { name: role, in: query, schema: { type: string, enum: [student, teacher, parent, admin, superadmin] } }
  *       - { name: search, in: query, schema: { type: string }, description: "Ism yoki telefon bo'yicha qidiruv" }
  *       - { name: tarif, in: query, schema: { type: string, enum: [standart, premium] }, description: "Haqiqiy (effektiv) tarif bo'yicha — muddati o'tgan premium 'standart' hisoblanadi" }
  *       - { name: isVerified, in: query, schema: { type: boolean } }
@@ -825,7 +825,7 @@ router.delete('/:id/avatar', authorize('superadmin'), userController.deleteUserA
  *             properties:
  *               name: { type: string, minLength: 2, maxLength: 50 }
  *               phone: { type: string }
- *               role: { type: string, enum: [student, teacher, admin, superadmin] }
+ *               role: { type: string, enum: [student, teacher, parent, admin, superadmin] }
  *               tarif: { type: string, enum: [standart, premium] }
  *               grade:
  *                 type: object
