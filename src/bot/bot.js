@@ -314,6 +314,7 @@ bot.on('contact', async (msg) => {
         inline_keyboard: [
           [{ text: "O'quvchi (Student) 🎓", callback_data: 'role_student' }],
           [{ text: "O'qituvchi (Teacher) 👨‍🏫", callback_data: 'role_teacher' }],
+          [{ text: 'Ota-ona (Parent) 👨‍👩‍👧', callback_data: 'role_parent' }],
         ],
         remove_keyboard: true,
       },
@@ -444,6 +445,13 @@ bot.on('callback_query', async (query) => {
     bot.answerCallbackQuery(query.id);
   }
 
+  // A2. Rol: Ota-ona tanlasa — sinf kerak emas, darhol ro'yxatdan o'tadi
+  if (data === 'role_parent') {
+    userState[telegramId].role = 'parent';
+    await registerUserToDB(telegramId, query.message.message_id);
+    bot.answerCallbackQuery(query.id);
+  }
+
   // B. Rol: O'quvchi tanlasa -> Sinf raqamini so'rash
   if (data === 'role_student') {
     userState[telegramId].role = 'student';
@@ -553,6 +561,9 @@ async function registerUserToDB(telegramId, messageId) {
         `Rol: <b>${newUser.role}</b>\n` +
         (newUser.role === 'student' && newUser.grade?.number
           ? `Sinf: <b>${newUser.grade.number}-${newUser.grade.letter}</b>\n`
+          : '') +
+        (newUser.role === 'parent'
+          ? `👨‍👩‍👧 Farzandingiz natijalari va haftalik hisobot shu yerga keladi. Tasdiqlangach saytga kirib, farzandingiz profilidagi 6 belgili kod bilan uni ulang.\n`
           : '') +
         (newUser.isVerified
           ? `Kirish uchun: /login buyrug'ini bosing.`

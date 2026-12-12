@@ -48,6 +48,10 @@ const frontendLinks = {
 
   // Super-ustoz materiallari (dars, Zakovat, jonli viktorina) ulashish sahifasi
   boardShares: () => `${FRONTEND_URL}/super-teacher/shares`,
+
+  // Ota-ona: farzandlar ro'yxati va bitta farzand hisoboti
+  parentHome: () => `${FRONTEND_URL}/parent`,
+  parentChild: (studentId) => `${FRONTEND_URL}/parent/children/${studentId}`,
 };
 
 module.exports = { FRONTEND_URL, BACKEND_URL, frontendLinks };

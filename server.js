@@ -11,6 +11,7 @@ const app = require('./src/app');
 const { startBackupScheduler } = require('./src/jobs/dbBackup.scheduler');
 const { startPaymentDraftScheduler } = require('./src/jobs/paymentDraft.scheduler');
 const { startQuizAttemptExpiryScheduler } = require('./src/jobs/quizAttemptExpiry.scheduler');
+const { startParentWeeklyReportScheduler } = require('./src/jobs/parentWeeklyReport.scheduler');
 const { initSocket } = require('./src/socket');
 
 const PORT = process.env.PORT || 5000;
@@ -57,6 +58,9 @@ const start = async () => {
 
   // 2.3 Vaqti o'tib, yuborilmay qolgan test urinishlarini 'expired' qilish
   startQuizAttemptExpiryScheduler();
+
+  // 2.4 Ota-onalarga haftalik hisobot (default: yakshanba 19:00, Toshkent)
+  startParentWeeklyReportScheduler();
 
   // 3. HTTP server
   server = app.listen(PORT, () => {

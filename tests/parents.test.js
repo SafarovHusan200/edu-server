@@ -4,6 +4,9 @@ const Quiz = require('../src/modules/quizzes/quiz.model');
 const QuizAttempt = require('../src/modules/quiz-attempts/quizAttempt.model');
 const ParentLink = require('../src/modules/parents/parentLink.model');
 const ParentLinkCode = require('../src/modules/parents/parentLinkCode.model');
+const Question = require('../src/modules/questions/question.model');
+const Notification = require('../src/modules/notifications/notification.model');
+const { sendWeeklyReports } = require('../src/modules/parents/parent.notifier');
 const { createUser } = require('./helpers');
 
 const URL = '/api/v1/parents';
@@ -164,5 +167,106 @@ describe('Ota-onalar', () => {
     const res = await auth(request(app).patch(`/api/v1/users/${student._id}`), adminToken).send({ role: 'teacher' });
     expect(res.status).toBe(200);
     expect(await ParentLink.countDocuments({ student: student._id })).toBe(0);
+  });
+
+  describe('Ota-onaga xabarlar', () => {
+    const setupQuiz = async (teacherId, withOpenEnded) => {
+      const quiz = await Quiz.create({
+        title: 'Kasrlar',
+        targetType: 'standalone',
+        createdBy: teacherId,
+        passingScore: 40,
+        maxAttempts: 2,
+        timeLimit: 30,
+        isActive: true,
+        targetGrades: [{ number: 5, letter: null }],
+      });
+      const mcq = await Question.create({
+        quiz: quiz._id,
+        text: '1/2 + 1/2 = ?',
+        type: 'multiple_choice',
+        options: [{ label: 'A', text: '1' }, { label: 'B', text: '2' }],
+        correctAnswer: 0,
+        points: 1,
+      });
+      const open = withOpenEnded
+        ? await Question.create({ quiz: quiz._id, text: 'Tushuntiring', type: 'open_ended', points: 1 })
+        : null;
+      return { quiz, mcq, open };
+    };
+
+    const startAndSubmit = async (quiz, token, answers) => {
+      const start = await auth(request(app).post(`/api/v1/quizzes/${quiz._id}/start`), token);
+      const attemptId = start.body.data.attempt._id;
+      await auth(request(app).post(`/api/v1/quizzes/attempts/${attemptId}/submit`), token).send({ answers });
+      return attemptId;
+    };
+
+    test("avtomatik baholangan test natijasi ulangan ota-onaga boradi", async () => {
+      const { user: teacher } = await createUser({ role: 'teacher', name: 'Ustoz' });
+      const { user: student, token: studentToken } = await createUser({ name: 'Ali' });
+      const { user: parent } = await createUser({ role: 'parent' });
+      const { user: stranger } = await createUser({ role: 'parent' });
+      await ParentLink.create({ parent: parent._id, student: student._id, via: 'admin' });
+
+      const { quiz, mcq } = await setupQuiz(teacher._id, false);
+      await startAndSubmit(quiz, studentToken, [{ questionId: mcq._id.toString(), givenAnswer: 0 }]);
+
+      const notif = await Notification.findOne({ user: parent._id });
+      expect(notif).not.toBeNull();
+      expect(notif.title).toMatch(/testdan o'tdi/);
+      expect(notif.message).toContain('Ali');
+      expect(notif.message).toContain('Kasrlar');
+      expect(notif.message).toContain('100%');
+      expect(notif.meta.url).toContain(`/parent/children/${student._id}`);
+      expect(await Notification.countDocuments({ user: stranger._id })).toBe(0);
+    });
+
+    test("ochiq savolli testda xabar faqat ustoz baholagandan keyin boradi", async () => {
+      const { user: teacher, token: teacherToken } = await createUser({ role: 'teacher' });
+      const { user: student, token: studentToken } = await createUser();
+      const { user: parent } = await createUser({ role: 'parent' });
+      await ParentLink.create({ parent: parent._id, student: student._id, via: 'admin' });
+
+      const { quiz, mcq, open } = await setupQuiz(teacher._id, true);
+      const attemptId = await startAndSubmit(quiz, studentToken, [
+        { questionId: mcq._id.toString(), givenAnswer: 1 },
+        { questionId: open._id.toString(), givenAnswer: 'javob' },
+      ]);
+      expect(await Notification.countDocuments({ user: parent._id })).toBe(0);
+
+      await auth(request(app).patch(`/api/v1/quizzes/attempts/${attemptId}/review`), teacherToken).send({
+        reviewedAnswers: [{ questionId: open._id.toString(), pointsEarned: 0 }],
+      });
+      const notif = await Notification.findOne({ user: parent._id });
+      expect(notif.title).toMatch(/test topshirdi/);
+      expect(notif.message).toContain('0%');
+    });
+
+    test("haftalik hisobot har bir ota-onaga farzandlari bo'yicha bitta xabar yuboradi", async () => {
+      const { user: teacher } = await createUser({ role: 'teacher' });
+      const { user: active } = await createUser({ name: 'Faol' });
+      const { user: idle } = await createUser({ name: 'Dangasa' });
+      const { user: parent } = await createUser({ role: 'parent' });
+      const { user: blocked } = await createUser({ role: 'parent', isBlocked: true });
+      await ParentLink.create([
+        { parent: parent._id, student: active._id, via: 'admin' },
+        { parent: parent._id, student: idle._id, via: 'admin' },
+        { parent: blocked._id, student: active._id, via: 'admin' },
+      ]);
+      await makeAttempt(active._id, teacher._id, { scorePercent: 90, passed: true });
+      await makeAttempt(active._id, teacher._id, { scorePercent: 50, passed: false });
+
+      const result = await sendWeeklyReports();
+      expect(result).toEqual({ parents: 1, sent: 1 });
+
+      const notifs = await Notification.find({ user: parent._id });
+      expect(notifs).toHaveLength(1);
+      expect(notifs[0].message).toContain('Faol');
+      expect(notifs[0].message).toContain("O'rtacha ball: 70%");
+      expect(notifs[0].message).toContain('Dangasa');
+      expect(notifs[0].message).toContain('birorta ham test topshirmadi');
+      expect(await Notification.countDocuments({ user: blocked._id })).toBe(0);
+    });
   });
 });

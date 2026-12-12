@@ -19,6 +19,7 @@ const { applyDiamondMultiplier } = require('../../utils/diamonds');
 const { frontendLinks } = require('../../config/frontendLinks');
 const { getPagination } = require('../../utils/paginate');
 const { formatGrade } = require('../user-activity/userActivity.service');
+const { notifyParentsOfAttempt } = require('../parents/parent.notifier');
 
 // Vaqt limiti tugagandan keyin ham shuncha soniya ichida kelgan submit qabul qilinadi
 // (tarmoq kechikishi uchun zahira)
@@ -250,6 +251,8 @@ const closeOverdueAttempt = async (attempt, quiz, deadline) => {
   attempt.autoSubmitReason = 'time';
   attempt.draftAnswers = [];
   await attempt.save();
+  // Ota-onaga: test vaqti javobsiz tugadi
+  await notifyParentsOfAttempt(attempt, { quizTitle: quiz.title });
   return { graded: false };
 };
 
@@ -379,6 +382,16 @@ const finalizeAttempt = async (
   }
 
   await attempt.save();
+
+  // Ota-onaga faqat yakuniy natija boradi — ochiq savolli test ustoz baholagach (reviewOpenEnded)
+  if (attempt.status === 'reviewed') {
+    await notifyParentsOfAttempt(attempt, {
+      quizTitle: quiz.title,
+      teacherName: teacher?.name,
+      correctCount,
+      totalQuestions,
+    });
+  }
 
   return attempt;
 };
@@ -606,6 +619,13 @@ const reviewOpenEnded = async (attemptId, teacherId, reviewedAnswers, { fromBot 
     url: frontendLinks.teacherQuizResults(attempt.quiz._id),
     buttonText: "📋 Natijalarni ko'rish",
     skipTelegram: fromBot,
+  });
+
+  await notifyParentsOfAttempt(attempt, {
+    quizTitle: attempt.quiz.title,
+    teacherName: attempt.quiz.createdBy?.name,
+    correctCount,
+    totalQuestions,
   });
 
   return attempt;
