@@ -1,9 +1,10 @@
 // src/socket/index.js
-// Socket.IO serverini HTTP serverga ulaydi. Hozircha faqat jonli viktorina (/live-quiz) ishlatadi.
+// Socket.IO serverini HTTP serverga ulaydi. Jonli viktorina (/live-quiz) va tez yozish (/typing-race) ishlatadi.
 // Nginx orqasida bo'lsa /socket.io/ uchun WebSocket upgrade sarlavhalari yoqilishi kerak.
 
 const { Server } = require('socket.io');
 const liveQuizSocket = require('../modules/live-quiz/liveQuiz.socket');
+const typingRaceSocket = require('../modules/typing-race/typingRace.socket');
 const { getCorsOrigin } = require('../config/cors');
 
 const initSocket = (httpServer) => {
@@ -15,6 +16,7 @@ const initSocket = (httpServer) => {
   });
 
   liveQuizSocket.register(io);
+  typingRaceSocket.register(io);
   return io;
 };
 
