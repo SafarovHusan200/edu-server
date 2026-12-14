@@ -130,6 +130,48 @@ router.get(
 
 /**
  * @swagger
+ * /parents/children/{studentId}/diamonds:
+ *   get:
+ *     summary: "Ota-ona: farzandning olmoslar tarixi (qayerdan kelgan / nimaga sarflangan)"
+ *     tags: [Parents]
+ *     parameters:
+ *       - { name: studentId, in: path, required: true, schema: { type: string } }
+ *       - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+ *       - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+ *     responses:
+ *       200: { description: "data: { history: [{ amount, type, source, title, balanceAfter, createdAt }], summary: { totalEarned, totalSpent, balance }, meta }" }
+ */
+router.get(
+  '/children/:studentId/diamonds',
+  parent,
+  childAttemptsValidation,
+  validate,
+  controller.getChildDiamonds
+);
+
+/**
+ * @swagger
+ * /parents/children/{studentId}/rewards:
+ *   get:
+ *     summary: "Ota-ona: farzand so'ragan sovg'alar va ularning holati"
+ *     tags: [Parents]
+ *     parameters:
+ *       - { name: studentId, in: path, required: true, schema: { type: string } }
+ *       - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+ *       - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+ *     responses:
+ *       200: { description: "data: { redemptions: [{ reward: { title, image }, diamondsSpent, status, rejectReason, createdAt, approvedAt, deliveredAt, rejectedAt }], meta }" }
+ */
+router.get(
+  '/children/:studentId/rewards',
+  parent,
+  childAttemptsValidation,
+  validate,
+  controller.getChildRewards
+);
+
+/**
+ * @swagger
  * /parents/links:
  *   get:
  *     summary: "Admin: ota-ona ↔ o'quvchi bog'lanishlari"

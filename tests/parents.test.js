@@ -7,6 +7,9 @@ const ParentLinkCode = require('../src/modules/parents/parentLinkCode.model');
 const Question = require('../src/modules/questions/question.model');
 const Notification = require('../src/modules/notifications/notification.model');
 const { sendWeeklyReports } = require('../src/modules/parents/parent.notifier');
+const Reward = require('../src/modules/rewards/reward.model');
+const RewardRedemption = require('../src/modules/rewards/redemption.model');
+const { changeDiamonds } = require('../src/modules/diamond-ledger/diamondLedger.service');
 const { createUser } = require('./helpers');
 
 const URL = '/api/v1/parents';
@@ -156,6 +159,61 @@ describe('Ota-onalar', () => {
     const { token: p2Token } = { token: p2.generateJwtToken() };
     expect((await del(`/children/${student._id}`, p2Token)).status).toBe(200);
     expect(await ParentLink.countDocuments({ student: student._id })).toBe(0);
+  });
+
+  test("ota-ona farzandning olmoslar tarixi va sovg'alarini ko'radi (admin izohisiz)", async () => {
+    const { user: student } = await createUser({ name: 'Vali' });
+    const { user: parent, token: parentToken } = await createUser({ role: 'parent' });
+    const { token: strangerToken } = await createUser({ role: 'parent' });
+    const { user: admin } = await createUser({ role: 'superadmin' });
+    await ParentLink.create({ parent: parent._id, student: student._id, via: 'admin' });
+
+    const reward = await Reward.create({ title: 'Daftar', cost: 30, isActive: true });
+    const redemption = await RewardRedemption.create({
+      student: student._id,
+      reward: reward._id,
+      diamondsSpent: 30,
+      status: 'rejected',
+      rejectReason: 'Omborda qolmagan',
+      rejectedBy: admin._id,
+      rejectedAt: new Date(),
+    });
+    await changeDiamonds({ userId: student._id, delta: 50, source: 'quiz' });
+    await changeDiamonds({
+      userId: student._id,
+      delta: -30,
+      source: 'reward',
+      ref: { kind: 'redemption', id: redemption._id, title: 'Daftar' },
+    });
+    await changeDiamonds({
+      userId: student._id,
+      delta: 5,
+      source: 'admin_adjust',
+      note: 'Ichki izoh',
+      actorId: admin._id,
+    });
+
+    const diamonds = await get(`/children/${student._id}/diamonds`, parentToken);
+    expect(diamonds.status).toBe(200);
+    expect(diamonds.body.data.summary).toMatchObject({ totalEarned: 55, totalSpent: 30 });
+    expect(diamonds.body.data.history).toHaveLength(3);
+    expect(diamonds.body.data.history[1]).toMatchObject({ type: 'spend', source: 'reward', title: 'Daftar' });
+    expect(diamonds.body.data.history[0]).not.toHaveProperty('note');
+    expect(diamonds.body.data.history[0]).not.toHaveProperty('actor');
+
+    const rewards = await get(`/children/${student._id}/rewards`, parentToken);
+    expect(rewards.status).toBe(200);
+    expect(rewards.body.data.redemptions[0]).toMatchObject({
+      reward: { title: 'Daftar' },
+      diamondsSpent: 30,
+      status: 'rejected',
+      rejectReason: 'Omborda qolmagan',
+    });
+    expect(rewards.body.data.redemptions[0]).not.toHaveProperty('rejectedBy');
+
+    // Ulanmagan ota-ona ko'rmaydi
+    expect((await get(`/children/${student._id}/diamonds`, strangerToken)).status).toBe(404);
+    expect((await get(`/children/${student._id}/rewards`, strangerToken)).status).toBe(404);
   });
 
   test("o'quvchining roli o'zgarsa bog'lanishlar o'chiriladi", async () => {

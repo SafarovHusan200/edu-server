@@ -4,6 +4,8 @@ const crypto = require('crypto');
 const mongoose = require('mongoose');
 const User = require('../users/user.model');
 const QuizAttempt = require('../quiz-attempts/quizAttempt.model');
+const DiamondTransaction = require('../diamond-ledger/diamondTransaction.model');
+const RewardRedemption = require('../rewards/redemption.model');
 const ParentLink = require('./parentLink.model');
 const ParentLinkCode = require('./parentLinkCode.model');
 const ApiError = require('../../utils/ApiError');
@@ -305,6 +307,72 @@ const getChildAttempts = async (parentId, studentId, query) => {
   return { attempts: attempts.map(serializeAttempt), meta: buildMeta(total, page, limit) };
 };
 
+// GET /parents/children/:studentId/diamonds — olmoslar qayerdan kelgani / nimaga sarflangani.
+// Admin izohi (note) va kim qilgani (actor) ota-onaga ko'rsatilmaydi.
+const getChildDiamonds = async (parentId, studentId, query) => {
+  await assertLinked(parentId, studentId);
+  const { page, limit, skip } = getPagination(query);
+  const filter = { user: toObjectId(studentId) };
+
+  const [items, total, totals, child] = await Promise.all([
+    DiamondTransaction.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).lean(),
+    DiamondTransaction.countDocuments(filter),
+    DiamondTransaction.aggregate([
+      { $match: filter },
+      { $group: { _id: '$type', sum: { $sum: '$amount' } } },
+    ]),
+    User.findById(studentId).select('diamonds').lean(),
+  ]);
+  const sumOf = (type) => totals.find((t) => t._id === type)?.sum ?? 0;
+
+  return {
+    history: items.map((e) => ({
+      _id: e._id,
+      amount: e.amount,
+      type: e.type,
+      source: e.source,
+      title: e.ref?.title ?? null,
+      balanceAfter: e.balanceAfter,
+      createdAt: e.createdAt,
+    })),
+    summary: { totalEarned: sumOf('earn'), totalSpent: sumOf('spend'), balance: child?.diamonds ?? 0 },
+    meta: buildMeta(total, page, limit),
+  };
+};
+
+// GET /parents/children/:studentId/rewards — farzand so'ragan sovg'alar va holati.
+// Kim tasdiqlagani/topshirgani ko'rsatilmaydi, faqat holat, sana va rad etish sababi.
+const getChildRewards = async (parentId, studentId, query) => {
+  await assertLinked(parentId, studentId);
+  const { page, limit, skip } = getPagination(query);
+  const filter = { student: studentId };
+
+  const [items, total] = await Promise.all([
+    RewardRedemption.find(filter)
+      .populate('reward', 'title image')
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    RewardRedemption.countDocuments(filter),
+  ]);
+
+  return {
+    redemptions: items.map((r) => ({
+      _id: r._id,
+      reward: r.reward ? { _id: r.reward._id, title: r.reward.title, image: r.reward.image ?? null } : null,
+      diamondsSpent: r.diamondsSpent,
+      status: r.status,
+      rejectReason: r.status === 'rejected' ? r.rejectReason || null : null,
+      createdAt: r.createdAt,
+      approvedAt: r.approvedAt ?? null,
+      deliveredAt: r.deliveredAt ?? null,
+      rejectedAt: r.rejectedAt ?? null,
+    })),
+    meta: buildMeta(total, page, limit),
+  };
+};
+
 // DELETE /parents/children/:studentId — ota-ona farzandni o'zidan uzadi
 const unlinkChild = async (parentId, studentId) => {
   await assertLinked(parentId, studentId);
@@ -365,6 +433,8 @@ module.exports = {
   getChildren,
   getChildSummary,
   getChildAttempts,
+  getChildDiamonds,
+  getChildRewards,
   unlinkChild,
   listLinks,
   adminLink,

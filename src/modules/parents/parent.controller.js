@@ -41,6 +41,16 @@ const getChildAttempts = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, 'Test natijalari', result));
 });
 
+const getChildDiamonds = asyncHandler(async (req, res) => {
+  const result = await parentService.getChildDiamonds(req.user._id, req.params.studentId, req.query);
+  res.status(200).json(new ApiResponse(200, 'Olmoslar tarixi', result));
+});
+
+const getChildRewards = asyncHandler(async (req, res) => {
+  const result = await parentService.getChildRewards(req.user._id, req.params.studentId, req.query);
+  res.status(200).json(new ApiResponse(200, "Sovg'alar", result));
+});
+
 const unlinkChild = asyncHandler(async (req, res) => {
   await parentService.unlinkChild(req.user._id, req.params.studentId);
   res.status(200).json(new ApiResponse(200, 'Farzand uzildi'));
@@ -70,6 +80,8 @@ module.exports = {
   getChildren,
   getChildSummary,
   getChildAttempts,
+  getChildDiamonds,
+  getChildRewards,
   unlinkChild,
   listLinks,
   adminLink,
