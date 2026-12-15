@@ -8,6 +8,7 @@ const Question = require('../questions/question.model');
 const { checkQuestionText } = require('./liveQuiz.text');
 const { plainTextToHtml } = require('../../utils/richText');
 const gameManager = require('./liveGame.manager');
+const toolUsage = require('../tool-usage/toolUsage.service');
 const ApiError = require('../../utils/ApiError');
 const { getPagination, buildMeta } = require('../../utils/paginate');
 
@@ -181,6 +182,9 @@ const startSession = async (id, user) => {
   if (quiz.questions.length === 0) {
     throw new ApiError(400, "Viktorinada kamida 1 ta savol bo'lishi kerak");
   }
+
+  // Standart tarifda oylik limit (403 PREMIUM_REQUIRED)
+  await toolUsage.consume(user, 'live_quiz', quiz._id);
 
   const game = gameManager.createGame({
     quiz,

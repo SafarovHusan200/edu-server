@@ -18,6 +18,8 @@
 const manager = require('./typingRace.manager');
 const { GameError } = require('../live-quiz/liveGame.manager');
 const { resolveUser } = require('../live-quiz/liveQuiz.socket');
+const toolUsage = require('../tool-usage/toolUsage.service');
+const ApiError = require('../../utils/ApiError');
 
 const HOST_ROLES = ['teacher', 'admin', 'superadmin'];
 // O'quvchi sekundiga ~2 marta progress yuboradi — 10 soniyada 40 ta yetarli
@@ -40,7 +42,7 @@ const register = (io) => {
     const events = [];
 
     const on = (event, handler) => {
-      socket.on(event, (payload, ack) => {
+      socket.on(event, async (payload, ack) => {
         const reply = typeof ack === 'function' ? ack : () => {};
         try {
           const now = Date.now();
@@ -49,9 +51,11 @@ const register = (io) => {
             throw new GameError('RATE_LIMITED', "Juda ko'p so'rov, biroz kuting");
           }
           events.push(now);
-          reply({ ok: true, ...handler(payload && typeof payload === 'object' ? payload : {}) });
+          reply({ ok: true, ...(await handler(payload && typeof payload === 'object' ? payload : {})) });
         } catch (err) {
-          if (err instanceof GameError) return reply({ ok: false, code: err.code, message: err.message });
+          if (err instanceof GameError || (err instanceof ApiError && err.code)) {
+            return reply({ ok: false, code: err.code, message: err.message });
+          }
           console.error('❌ Tez yozish socket xatosi:', err);
           reply({ ok: false, code: 'SERVER_ERROR', message: 'Serverda xatolik' });
         }
@@ -76,10 +80,14 @@ const register = (io) => {
       socket.join(manager.playersRoom(race.pin));
     };
 
-    on('host:open', () => {
+    on('host:open', async () => {
       const { user } = socket.data;
       if (!user || !HOST_ROLES.includes(user.role)) {
         throw new GameError('UNAUTHORIZED', "O'qituvchi sifatida kiring");
+      }
+      // Ochiq xonaga qayta ulanish (sahifa yangilansa) limitdan yechilmaydi
+      if (!manager.findHostRace(user._id)) {
+        await toolUsage.consume(user, 'typing_race', 'room');
       }
       const race = manager.openRace({ hostId: user._id, emit });
       socket.data.hostPin = race.pin;

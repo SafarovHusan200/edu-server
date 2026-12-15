@@ -42,7 +42,7 @@ const resolveUser = async (token) => {
   if (!token || typeof token !== 'string') return null;
   try {
     const decoded = jwt.verify(token, process.env.JWT_TOKEN_SECRET);
-    const user = await User.findById(decoded.id).select('name role isBlocked isVerified tokenVersion');
+    const user = await User.findById(decoded.id).select('name role tarif premiumExpiresAt isBlocked isVerified tokenVersion');
     if (!user || user.isBlocked || !user.isVerified || decoded.tokenVersion !== user.tokenVersion) return null;
     return user;
   } catch {

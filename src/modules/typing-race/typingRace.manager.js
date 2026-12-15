@@ -340,12 +340,18 @@ const races = new Map(); // pin → TypingRace
 const getRace = (pin) => races.get(String(pin ?? '').trim()) ?? null;
 
 // Bitta o'qituvchida bitta xona: sahifa yangilansa yoki qayta ochilsa o'sha PIN qoladi
-const openRace = ({ hostId, emit }) => {
+const findHostRace = (hostId) => {
   for (const race of races.values()) {
-    if (race.hostId === String(hostId)) {
-      race.touch();
-      return race;
-    }
+    if (race.hostId === String(hostId)) return race;
+  }
+  return null;
+};
+
+const openRace = ({ hostId, emit }) => {
+  const existing = findHostRace(hostId);
+  if (existing) {
+    existing.touch();
+    return existing;
   }
   for (let i = 0; i < 50; i += 1) {
     const pin = String(crypto.randomInt(100000, 1000000));
@@ -375,4 +381,4 @@ const resetAll = () => {
   races.clear();
 };
 
-module.exports = { openRace, getRace, sweep, resetAll, normalizeText, hostRoom, playersRoom };
+module.exports = { openRace, findHostRace, getRace, sweep, resetAll, normalizeText, hostRoom, playersRoom };

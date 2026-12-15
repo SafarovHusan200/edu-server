@@ -219,6 +219,26 @@ router.post('/:id/duplicate', controller.duplicateLesson);
 
 /**
  * @swagger
+ * /board-lessons/{id}/present:
+ *   post:
+ *     summary: Darsni doskada ko'rsatish uchun olish
+ *     tags: [BoardLessons]
+ *     description: >
+ *       Ruxsat: darsning egasi, admin, superadmin. Javob GET /board-lessons/{id} bilan bir xil,
+ *       lekin standart tarifdagi o'qituvchining Super-ustoz oylik limitidan bittasini yechadi
+ *       (GET /tool-usage). Shu dars 2 soat ichida qayta ochilsa yechilmaydi.
+ *     parameters:
+ *       - { $ref: '#/components/parameters/IdParam' }
+ *     responses:
+ *       200: { description: "data: { lesson: BoardLesson }" }
+ *       401: { $ref: '#/components/responses/Unauthorized' }
+ *       403: { description: "Ruxsat yo'q yoki limit tugagan (code: PREMIUM_REQUIRED)" }
+ *       404: { $ref: '#/components/responses/NotFound' }
+ */
+router.post('/:id/present', controller.presentLesson);
+
+/**
+ * @swagger
  * /board-lessons:
  *   get:
  *     summary: Interaktiv darslar ro'yxati

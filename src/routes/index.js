@@ -27,6 +27,7 @@ const boardLessonRoutes = require('../modules/board-lessons/boardLesson.routes')
 const zakovatRoutes = require('../modules/zakovat/zakovat.routes');
 const boardShareRoutes = require('../modules/board-shares/boardShare.routes');
 const parentRoutes = require('../modules/parents/parent.routes');
+const toolUsageRoutes = require('../modules/tool-usage/toolUsage.routes');
 
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
@@ -52,5 +53,6 @@ router.use('/board-lessons', boardLessonRoutes);
 router.use('/zakovat', zakovatRoutes);
 router.use('/board-shares', boardShareRoutes);
 router.use('/parents', parentRoutes);
+router.use('/tool-usage', toolUsageRoutes);
 
 module.exports = router;

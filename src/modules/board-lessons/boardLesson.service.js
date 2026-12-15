@@ -2,6 +2,7 @@
 
 const BoardLesson = require('./boardLesson.model');
 const ApiError = require('../../utils/ApiError');
+const toolUsage = require('../tool-usage/toolUsage.service');
 const { getPagination, buildMeta } = require('../../utils/paginate');
 
 const STAFF_ROLES = ['admin', 'superadmin'];
@@ -104,6 +105,13 @@ const getLessons = async (user, { page, limit, search, grade, all }) => {
 
 const getLessonById = async (id, user) => toLessonResponse(await findManageable(id, user));
 
+// Doskada ko'rsatish: muharrirdagi GET'dan farqli — Super-ustoz oylik limitini yechadi
+const presentLesson = async (id, user) => {
+  const lesson = await findManageable(id, user);
+  await toolUsage.consume(user, 'board_lesson', lesson._id);
+  return toLessonResponse(lesson);
+};
+
 // slides/exercises to'liq almashtiriladi (frontend muharriri butun darsni yuboradi)
 const updateLesson = async (id, user, body) => {
   const lesson = await findManageable(id, user);
@@ -143,6 +151,7 @@ module.exports = {
   createLesson,
   getLessons,
   getLessonById,
+  presentLesson,
   updateLesson,
   deleteLesson,
   duplicateLesson,

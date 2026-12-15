@@ -26,6 +26,12 @@ const getLessonById = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, 'Interaktiv dars', { lesson }));
 });
 
+// POST /api/v1/board-lessons/:id/present — doskada ko'rsatish (oylik limit yechiladi)
+const presentLesson = asyncHandler(async (req, res) => {
+  const lesson = await boardLessonService.presentLesson(req.params.id, req.user);
+  res.status(200).json(new ApiResponse(200, 'Interaktiv dars', { lesson }));
+});
+
 // PATCH /api/v1/board-lessons/:id
 const updateLesson = asyncHandler(async (req, res) => {
   const lesson = await boardLessonService.updateLesson(req.params.id, req.user, req.body);
@@ -68,6 +74,7 @@ module.exports = {
   createLesson,
   getLessons,
   getLessonById,
+  presentLesson,
   updateLesson,
   deleteLesson,
   duplicateLesson,
