@@ -12,6 +12,7 @@ const routes = require('./routes');
 const notFound = require('./middleware/notFound');
 const errorHandler = require('./middleware/errorHandler');
 const { apiLimiter } = require('./middleware/rateLimiter');
+const { requestMetrics } = require('./modules/monitoring/runtimeMetrics');
 const { SERVABLE_EXTENSIONS } = require('./middleware/upload');
 const { getCorsOrigin } = require('./config/cors');
 
@@ -101,7 +102,8 @@ app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, { customSiteT
 // ─────────────────────────────────────────
 // Routes
 // ─────────────────────────────────────────
-app.use('/api/v1', apiLimiter, routes);
+// requestMetrics — superadmin monitoringi uchun so'rovlar soni/tezligi (xotirada)
+app.use('/api/v1', requestMetrics, apiLimiter, routes);
 
 // ─────────────────────────────────────────
 // Health check

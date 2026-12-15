@@ -6,6 +6,7 @@ const { Server } = require('socket.io');
 const liveQuizSocket = require('../modules/live-quiz/liveQuiz.socket');
 const typingRaceSocket = require('../modules/typing-race/typingRace.socket');
 const { getCorsOrigin } = require('../config/cors');
+const { setIo } = require('../modules/monitoring/socketRegistry');
 
 const initSocket = (httpServer) => {
   const io = new Server(httpServer, {
@@ -17,6 +18,7 @@ const initSocket = (httpServer) => {
 
   liveQuizSocket.register(io);
   typingRaceSocket.register(io);
+  setIo(io);
   return io;
 };
 
