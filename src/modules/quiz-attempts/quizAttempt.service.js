@@ -93,17 +93,48 @@ const awardQuizDiamonds = async (attempt, quizTitle, teacherName) => {
 // ─────────────────────────────────────────
 // START ATTEMPT
 // ─────────────────────────────────────────
+const shuffleInPlace = (items) => {
+  for (let i = items.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+};
+
+// Savol mazmuni bo'yicha kalit: bir xil savol testga ikki marta qo'shilgan bo'lsa
+// (masalan Word'dan qayta import) — ikkalasi bir kalit oladi. Rasm manzili kalitda
+// qoladi, shuning uchun matni bir xil, lekin rasmi boshqa savollar alohida hisoblanadi
+const normalizeContent = (html) =>
+  String(html ?? '')
+    .replace(/<img[^>]*\ssrc=["']?([^"'\s>]+)[^>]*>/gi, ' [img:$1] ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;| /gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+const questionContentKey = (q) =>
+  [q.type, normalizeContent(q.text), ...(q.options ?? []).map((o) => normalizeContent(o.text))].join(
+    '\u0001'
+  );
+
 // quiz.questionsPerAttempt bo'lsa — barcha savollardan shuncha tasodifiy savol (Fisher–Yates).
-// Savollar yetarli bo'lmasa undefined: urinishga hammasi tushadi
+// Mazmuni bir xil savollardan urinishga faqat bittasi tushadi (o'quvchi bir savolni ikki
+// marta ko'rmasin). Takror yo'q va savollar yetarli bo'lmasa undefined: urinishga hammasi tushadi
 const pickAttemptQuestions = async (quiz) => {
   const limit = quiz.questionsPerAttempt;
   if (!limit) return undefined;
-  const ids = (await Question.find({ quiz: quiz._id }).select('_id').lean()).map((q) => q._id);
-  if (ids.length <= limit) return undefined;
-  for (let i = ids.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [ids[i], ids[j]] = [ids[j], ids[i]];
+  const questions = await Question.find({ quiz: quiz._id }).select('_id text type options').lean();
+
+  // Har bir mazmun guruhidan tasodifiy bittasi
+  const unique = new Map();
+  for (const q of shuffleInPlace(questions)) {
+    const key = questionContentKey(q);
+    if (!unique.has(key)) unique.set(key, q._id);
   }
+  const ids = [...unique.values()];
+
+  if (ids.length === questions.length && ids.length <= limit) return undefined;
   return ids.slice(0, limit);
 };
 

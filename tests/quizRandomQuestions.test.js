@@ -36,6 +36,43 @@ const setupQuiz = async (teacherId, { count = 30, questionsPerAttempt = null, is
 const start = (quizId, token) => auth(request(app).post(`/api/v1/quizzes/${quizId}/start`), token);
 
 describe("Har bir o'quvchiga tasodifiy savollar", () => {
+  test("testda bir xil savol ikki marta bo'lsa ham urinishga faqat bittasi tushadi", async () => {
+    const { user: teacher } = await createUser({ role: 'teacher' });
+    // 20 ta noyob savol + ularning 10 tasining nusxasi (bo'sh joy/HTML farqi bilan) = 30
+    const { quiz, questions } = await setupQuiz(teacher._id, { count: 20, questionsPerAttempt: 15 });
+    await Question.insertMany(
+      questions.slice(0, 10).map((q, i) => ({
+        quiz: quiz._id,
+        text: `<p>${q.text}&nbsp; </p>`,
+        type: q.type,
+        options: q.options.map((o) => ({ label: o.label, text: o.text })),
+        correctAnswer: q.correctAnswer,
+        points: 1,
+        order: 21 + i,
+      }))
+    );
+    const all = await Question.find({ quiz: quiz._id }).lean();
+    const textOf = new Map(
+      all.map((q) => [q._id.toString(), q.text.replace(/<[^>]+>|&nbsp;/g, '').trim()])
+    );
+
+    for (let i = 0; i < 5; i += 1) {
+      const { token } = await createUser({ role: 'student', grade: { number: 4, letter: 'A' } });
+      const res = await start(quiz._id, token);
+      expect(res.status).toBe(201);
+      const ids = res.body.data.attempt.questions;
+      expect(ids).toHaveLength(15);
+      expect(new Set(ids.map((id) => textOf.get(id))).size).toBe(15);
+    }
+
+    // Noyob savollar limitdan kam bo'lsa — har biridan bittadan (takrorsiz) tushadi
+    await Quiz.updateOne({ _id: quiz._id }, { questionsPerAttempt: 25 });
+    const { token } = await createUser({ role: 'student', grade: { number: 4, letter: 'A' } });
+    const ids = (await start(quiz._id, token)).body.data.attempt.questions;
+    expect(ids).toHaveLength(20);
+    expect(new Set(ids.map((id) => textOf.get(id))).size).toBe(20);
+  });
+
   test("30 savoldan har bir urinishga 15 ta tasodifiy savol tushadi va faqat ular baholanadi", async () => {
     const { user: teacher } = await createUser({ role: 'teacher' });
     const { quiz, questions } = await setupQuiz(teacher._id, { questionsPerAttempt: 15 });
