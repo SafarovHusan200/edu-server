@@ -9,6 +9,7 @@ const Certificate = require('./certificate.model');
 const Course = require('../courses/course.model');
 const User = require('../users/user.model');
 const courseService = require('../courses/course.service');
+const ParentLink = require('../parents/parentLink.model');
 const notificationService = require('../notifications/notification.service');
 const ApiError = require('../../utils/ApiError');
 const { getPagination, buildMeta } = require('../../utils/paginate');
@@ -150,7 +151,12 @@ const getCertificateForDownload = async (certificateId, userId, role) => {
   const isOwner = certificate.student.toString() === userId.toString();
   const isCourseStaff = courseService.isOwnerOrStaff(certificate.course, userId, role);
 
-  if (!isOwner && !isCourseStaff) {
+  // Farzandiga ulangan ota-ona ham yuklab oladi
+  const isParent =
+    role === 'parent' &&
+    (await ParentLink.exists({ parent: userId, student: certificate.student }));
+
+  if (!isOwner && !isCourseStaff && !isParent) {
     throw new ApiError(403, "Siz bu sertifikatni yuklab ololmaysiz");
   }
 

@@ -172,6 +172,48 @@ router.get(
 
 /**
  * @swagger
+ * /parents/children/{studentId}/courses:
+ *   get:
+ *     summary: "Ota-ona: farzand yozilgan kurslar va o'zlashtirish foizi"
+ *     tags: [Parents]
+ *     parameters:
+ *       - { name: studentId, in: path, required: true, schema: { type: string } }
+ *       - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+ *       - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+ *     responses:
+ *       200: { description: "data: { courses: [{ course: { title, thumbnail }, status, progress, completedLessonsCount, totalLessons, enrolledAt, lastLessonAt }], meta }" }
+ */
+router.get(
+  '/children/:studentId/courses',
+  parent,
+  childAttemptsValidation,
+  validate,
+  controller.getChildCourses
+);
+
+/**
+ * @swagger
+ * /parents/children/{studentId}/certificates:
+ *   get:
+ *     summary: "Ota-ona: farzand olgan sertifikatlar (yuklab olish: GET /certificates/{id}/download)"
+ *     tags: [Parents]
+ *     parameters:
+ *       - { name: studentId, in: path, required: true, schema: { type: string } }
+ *       - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+ *       - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+ *     responses:
+ *       200: { description: "data: { certificates: [{ certificateNumber, course: { title }, issuedAt }], meta }" }
+ */
+router.get(
+  '/children/:studentId/certificates',
+  parent,
+  childAttemptsValidation,
+  validate,
+  controller.getChildCertificates
+);
+
+/**
+ * @swagger
  * /parents/links:
  *   get:
  *     summary: "Admin: ota-ona ↔ o'quvchi bog'lanishlari"

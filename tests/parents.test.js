@@ -10,7 +10,8 @@ const { sendWeeklyReports } = require('../src/modules/parents/parent.notifier');
 const Reward = require('../src/modules/rewards/reward.model');
 const RewardRedemption = require('../src/modules/rewards/redemption.model');
 const { changeDiamonds } = require('../src/modules/diamond-ledger/diamondLedger.service');
-const { createUser } = require('./helpers');
+const Certificate = require('../src/modules/certificates/certificate.model');
+const { createUser, createCategory, createCourse } = require('./helpers');
 
 const URL = '/api/v1/parents';
 const auth = (req, token) => req.set('Authorization', `Bearer ${token}`);
@@ -214,6 +215,51 @@ describe('Ota-onalar', () => {
     // Ulanmagan ota-ona ko'rmaydi
     expect((await get(`/children/${student._id}/diamonds`, strangerToken)).status).toBe(404);
     expect((await get(`/children/${student._id}/rewards`, strangerToken)).status).toBe(404);
+  });
+
+  test("ota-ona farzandning kurslari va sertifikatlarini ko'radi, sertifikatni yuklab oladi", async () => {
+    const { user: teacher, token: teacherToken } = await createUser({ role: 'teacher' });
+    const { user: student, token: studentToken } = await createUser({ name: 'Sardor' });
+    const { user: parent, token: parentToken } = await createUser({ role: 'parent' });
+    const { token: strangerToken } = await createUser({ role: 'parent' });
+    await ParentLink.create({ parent: parent._id, student: student._id, via: 'admin' });
+
+    const category = await createCategory();
+    const course = await createCourse({ teacherId: teacher._id, categoryId: category._id, price: 0 });
+    const lessonRes = await auth(request(app).post(`/api/v1/courses/${course._id}/lessons`), teacherToken)
+      .send({ title: 'Yagona dars' });
+    await auth(
+      request(app).post(`/api/v1/lessons/${lessonRes.body.data.lesson._id}/complete`),
+      studentToken
+    );
+
+    const courses = await get(`/children/${student._id}/courses`, parentToken);
+    expect(courses.status).toBe(200);
+    expect(courses.body.data.courses).toHaveLength(1);
+    expect(courses.body.data.courses[0]).toMatchObject({
+      course: { title: course.title },
+      progress: 100,
+      completedLessonsCount: 1,
+      totalLessons: 1,
+    });
+
+    const certs = await get(`/children/${student._id}/certificates`, parentToken);
+    expect(certs.status).toBe(200);
+    expect(certs.body.data.certificates).toHaveLength(1);
+    const cert = certs.body.data.certificates[0];
+    expect(cert.course.title).toBe(course.title);
+
+    const dl = await auth(request(app).get(`/api/v1/certificates/${cert._id}/download`), parentToken);
+    expect(dl.status).toBe(200);
+    expect(dl.headers['content-type']).toMatch(/pdf/);
+
+    // Ulanmagan ota-ona ko'rmaydi va yuklab ololmaydi
+    expect((await get(`/children/${student._id}/courses`, strangerToken)).status).toBe(404);
+    expect((await get(`/children/${student._id}/certificates`, strangerToken)).status).toBe(404);
+    expect(
+      (await auth(request(app).get(`/api/v1/certificates/${cert._id}/download`), strangerToken)).status
+    ).toBe(403);
+    expect(await Certificate.countDocuments({ student: student._id })).toBe(1);
   });
 
   test("o'quvchining roli o'zgarsa bog'lanishlar o'chiriladi", async () => {

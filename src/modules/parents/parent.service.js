@@ -6,6 +6,9 @@ const User = require('../users/user.model');
 const QuizAttempt = require('../quiz-attempts/quizAttempt.model');
 const DiamondTransaction = require('../diamond-ledger/diamondTransaction.model');
 const RewardRedemption = require('../rewards/redemption.model');
+const Enrollment = require('../enrollment/enrollment.model');
+const Certificate = require('../certificates/certificate.model');
+const { countLessonsByCourse } = require('../../utils/lessonsCount');
 const ParentLink = require('./parentLink.model');
 const ParentLinkCode = require('./parentLinkCode.model');
 const ApiError = require('../../utils/ApiError');
@@ -373,6 +376,75 @@ const getChildRewards = async (parentId, studentId, query) => {
   };
 };
 
+// GET /parents/children/:studentId/courses — yozilgan kurslar va o'zlashtirish (bekor qilinganlarsiz)
+const getChildCourses = async (parentId, studentId, query) => {
+  await assertLinked(parentId, studentId);
+  const { page, limit, skip } = getPagination(query);
+  const filter = { student: toObjectId(studentId), status: { $ne: 'cancelled' } };
+
+  const [items, total] = await Promise.all([
+    Enrollment.find(filter)
+      .sort({ updatedAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit)
+      .populate('course', 'title thumbnail')
+      .lean(),
+    Enrollment.countDocuments(filter),
+  ]);
+  const lessonCounts = await countLessonsByCourse(items.map((e) => e.course?._id).filter(Boolean));
+
+  return {
+    courses: items.map((e) => {
+      const lessons = e.completedLessons ?? [];
+      // Oxirgi tugatilgan dars vaqti — "oxirgi marta qachon o'qigan"
+      const lastLessonAt = lessons.reduce(
+        (max, l) => (l.completedAt && (!max || l.completedAt > max) ? l.completedAt : max),
+        null
+      );
+      return {
+        _id: e._id,
+        course: e.course
+          ? { _id: e.course._id, title: e.course.title, thumbnail: e.course.thumbnail ?? null }
+          : null,
+        status: e.status,
+        progress: e.progress ?? 0,
+        completedLessonsCount: lessons.length,
+        totalLessons: e.course ? lessonCounts.get(String(e.course._id)) ?? 0 : 0,
+        enrolledAt: e.enrolledAt ?? e.createdAt,
+        lastLessonAt,
+      };
+    }),
+    meta: buildMeta(total, page, limit),
+  };
+};
+
+// GET /parents/children/:studentId/certificates — olingan sertifikatlar
+const getChildCertificates = async (parentId, studentId, query) => {
+  await assertLinked(parentId, studentId);
+  const { page, limit, skip } = getPagination(query);
+  const filter = { student: studentId };
+
+  const [items, total] = await Promise.all([
+    Certificate.find(filter)
+      .sort({ issuedAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit)
+      .populate('course', 'title')
+      .lean(),
+    Certificate.countDocuments(filter),
+  ]);
+
+  return {
+    certificates: items.map((c) => ({
+      _id: c._id,
+      certificateNumber: c.certificateNumber,
+      course: c.course ? { _id: c.course._id, title: c.course.title } : null,
+      issuedAt: c.issuedAt,
+    })),
+    meta: buildMeta(total, page, limit),
+  };
+};
+
 // DELETE /parents/children/:studentId — ota-ona farzandni o'zidan uzadi
 const unlinkChild = async (parentId, studentId) => {
   await assertLinked(parentId, studentId);
@@ -435,6 +507,8 @@ module.exports = {
   getChildAttempts,
   getChildDiamonds,
   getChildRewards,
+  getChildCourses,
+  getChildCertificates,
   unlinkChild,
   listLinks,
   adminLink,
