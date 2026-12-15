@@ -16,6 +16,7 @@ const {
   MINI_APP_URL,
 } = require('./miniApp');
 const { syncMiniAppMenu } = require('./telegramNotifier');
+const parentService = require('../modules/parents/parent.service');
 const {
   parseQrStartParam,
   markQrScanned,
@@ -203,6 +204,75 @@ async function handleQrScan(telegramId, token) {
 }
 
 // --- 1. START BUYRUG'I ---
+const escapeHtml = (text) =>
+  String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+const CONTACT_KEYBOARD = {
+  keyboard: [[{ text: '📱 Telefon raqamni yuborish', request_contact: true }]],
+  resize_keyboard: true,
+  one_time_keyboard: true,
+};
+
+const ROLE_NAMES = { student: "o'quvchi", teacher: "o'qituvchi", admin: 'admin', superadmin: 'admin' };
+
+// Ota-ona havolasi (t.me/<bot>?start=p_KOD) orqali kelgan, botga allaqachon ulangan foydalanuvchi
+async function applyParentCode(telegramId, user, code) {
+  if (user.isBlocked) {
+    return bot.sendMessage(telegramId, 'Kechirasiz, profilingiz bloklangan.');
+  }
+  if (user.role !== 'parent') {
+    return bot.sendMessage(
+      telegramId,
+      `Bu havola ota-onalar uchun. Siz bu Telegram orqali ${ROLE_NAMES[user.role] ?? user.role} sifatida ro'yxatdan o'tgansiz.`
+    );
+  }
+  if (!user.isVerified) {
+    await parentService.savePendingCode(user._id, code);
+    return bot.sendMessage(
+      telegramId,
+      "✅ Kod saqlandi. Hisobingiz administrator tomonidan tasdiqlanishi bilan farzandingiz avtomatik ulanadi va natijalari shu yerga keladi."
+    );
+  }
+  try {
+    const { child } = await parentService.linkByCode(user, code);
+    return bot.sendMessage(
+      telegramId,
+      `✅ <b>${escapeHtml(child.name)}</b> hisobingizga ulandi!\n\nTest natijalari va har yakshanba haftalik hisobot shu yerga keladi.`,
+      { parse_mode: 'HTML' }
+    );
+  } catch (error) {
+    return bot.sendMessage(
+      telegramId,
+      `❌ ${error.message || "Farzandni ulab bo'lmadi"}. Farzandingizdan yangi QR kod so'rang.`
+    );
+  }
+}
+
+async function handleParentStart(telegramId, code) {
+  try {
+    if (!(await parentService.isActiveCode(code))) {
+      return bot.sendMessage(
+        telegramId,
+        "Bu kod noto'g'ri yoki muddati tugagan. Farzandingizdan profilidagi yangi QR kodni so'rang."
+      );
+    }
+
+    const user = await User.findOne({ telegramId });
+    if (user) return applyParentCode(telegramId, user, code);
+
+    // Hali ro'yxatdan o'tmagan — kod eslab qolinadi, telefon raqami so'raladi
+    userState[telegramId] = { parentCode: code };
+    return bot.sendMessage(
+      telegramId,
+      "Assalomu alaykum! 👨‍👩‍👧\n\nFarzandingiz natijalarini shu yerda kuzatish uchun ro'yxatdan o'ting — telefon raqamingizni yuboring:",
+      { reply_markup: CONTACT_KEYBOARD }
+    );
+  } catch (error) {
+    console.error('Ota-ona havolasi xatosi:', error.message);
+    return bot.sendMessage(telegramId, "Xatolik yuz berdi. Havolani qayta oching.");
+  }
+}
+
 // Ikki xil ishlatilishi bor: oddiy "/start" (ro'yxatdan o'tish/salomlashish) va
 // "/start <token>" — profildan olingan Telegram-ulash havolasi bosilganda keladi.
 bot.onText(/\/start(?:\s+(.+))?/, async (msg, match) => {
@@ -212,6 +282,11 @@ bot.onText(/\/start(?:\s+(.+))?/, async (msg, match) => {
   const qrToken = parseQrStartParam(linkToken);
   if (qrToken) {
     return handleQrScan(telegramId, qrToken);
+  }
+
+  const parentCode = parentService.parseParentStartParam(linkToken);
+  if (parentCode !== null) {
+    return handleParentStart(telegramId, parentCode);
   }
 
   if (linkToken) {
@@ -259,6 +334,9 @@ bot.on('contact', async (msg) => {
     ? msg.contact.phone_number.slice(1)
     : msg.contact.phone_number;
 
+  // Ota-ona havolasi orqali kelgan bo'lsa — farzand kodi
+  const parentCode = userState[telegramId]?.parentCode ?? null;
+
   try {
     // Bazadan telefon orqali qidirish
     const existingUser = await User.findOne({ phone });
@@ -278,6 +356,14 @@ bot.on('contact', async (msg) => {
         telegramUsername: msg.from.username || null,
         lastLogin: new Date(),
       });
+
+      if (parentCode) {
+        delete userState[telegramId];
+        await bot.sendMessage(telegramId, `Xush kelibsiz, ${existingUser.name}!`, {
+          reply_markup: { remove_keyboard: true },
+        });
+        return applyParentCode(telegramId, existingUser, parentCode);
+      }
 
       if (!existingUser.isVerified) {
         return bot.sendMessage(
@@ -307,7 +393,17 @@ bot.on('contact', async (msg) => {
       phone,
       name: msg.from.first_name,
       telegramUsername: msg.from.username || null,
+      parentCode,
     };
+
+    // Ota-ona havolasidan kelgan — rol so'ralmaydi, darhol ota-ona sifatida ro'yxatdan o'tadi
+    if (parentCode) {
+      userState[telegramId].role = 'parent';
+      const sent = await bot.sendMessage(telegramId, "⏳ Ro'yxatdan o'tkazilmoqda...", {
+        reply_markup: { remove_keyboard: true },
+      });
+      return registerUserToDB(telegramId, sent.message_id);
+    }
 
     bot.sendMessage(telegramId, "Kim sifatida ro'yxatdan o'tasiz?", {
       reply_markup: {
@@ -527,7 +623,11 @@ async function registerUserToDB(telegramId, messageId) {
     let newUser;
     if (!user) {
       // Yangi foydalanuvchi yaratish (phone ham qo'shiladi)
-      newUser = await User.create({ ...updateData, phone: state.phone });
+      newUser = await User.create({
+        ...updateData,
+        phone: state.phone,
+        pendingParentCode: state.role === 'parent' ? state.parentCode ?? null : null,
+      });
       await logActivity({ userId: newUser._id, type: 'register', meta: { via: 'telegram_bot' } });
 
       // Web orqali ro'yxatdan o'tishdagi kabi — admin/superadmin'larga tasdiqlash
@@ -563,7 +663,9 @@ async function registerUserToDB(telegramId, messageId) {
           ? `Sinf: <b>${newUser.grade.number}-${newUser.grade.letter}</b>\n`
           : '') +
         (newUser.role === 'parent'
-          ? `👨‍👩‍👧 Farzandingiz natijalari va haftalik hisobot shu yerga keladi. Tasdiqlangach saytga kirib, farzandingiz profilidagi 6 belgili kod bilan uni ulang.\n`
+          ? state.parentCode
+            ? `👨‍👩‍👧 Hisobingiz tasdiqlanishi bilan farzandingiz avtomatik ulanadi — test natijalari va haftalik hisobot shu yerga keladi.\n`
+            : `👨‍👩‍👧 Farzandingiz natijalari va haftalik hisobot shu yerga keladi. Tasdiqlangach saytga kirib, farzandingiz profilidagi 6 belgili kod bilan uni ulang.\n`
           : '') +
         (newUser.isVerified
           ? `Kirish uchun: /login buyrug'ini bosing.`

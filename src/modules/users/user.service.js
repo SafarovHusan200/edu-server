@@ -177,6 +177,14 @@ const verifyUser = async (id, verifiedById) => {
     buttonText: '🔑 Tizimga kirish',
   });
 
+  // Ota-ona bot havolasi orqali kelgan bo'lsa — kutib turgan farzand kodi bilan ulanadi.
+  // (parent.service bu yerda kech yuklanadi: modullar bir-birini aylanib chaqirmasin)
+  if (user.role === 'parent' && user.pendingParentCode) {
+    await require('../parents/parent.service')
+      .linkPendingCode(user)
+      .catch((error) => console.error('❌ Kutilayotgan farzand kodi ulanmadi:', error.message));
+  }
+
   return user.populate('verifiedBy', 'name phone role');
 };
 

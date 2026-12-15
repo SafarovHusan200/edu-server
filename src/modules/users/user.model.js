@@ -33,6 +33,13 @@ const userSchema = new mongoose.Schema(
       default: null,
     },
 
+    // Ota-ona bot havolasi (t.me/<bot>?start=p_KOD) orqali ro'yxatdan o'tganda farzandining
+    // kodi shu yerda kutib turadi: admin hisobni tasdiqlashi bilan farzand avtomatik ulanadi
+    pendingParentCode: {
+      type: String,
+      default: null,
+    },
+
     avatar: {
       type: String,
       default: null,
@@ -231,6 +238,7 @@ userSchema.methods.toJSON = function () {
   const obj = this.toObject();
   delete obj.password;
   delete obj.tokenVersion;
+  delete obj.pendingParentCode;
   return obj;
 };
 

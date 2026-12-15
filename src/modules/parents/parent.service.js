@@ -15,9 +15,13 @@ const ApiError = require('../../utils/ApiError');
 const { getPagination, buildMeta } = require('../../utils/paginate');
 const statsService = require('../stats/stats.service');
 const notificationService = require('../notifications/notification.service');
+const { FRONTEND_URL } = require('../../config/frontendLinks');
 
 const { MAX_PARENTS_PER_STUDENT, MAX_CHILDREN_PER_PARENT } = ParentLink;
-const { CODE_TTL_MS, CODE_ALPHABET, CODE_LENGTH } = ParentLinkCode;
+const { CODE_TTL_MS, CODE_ALPHABET, CODE_LENGTH, CODE_PATTERN } = ParentLinkCode;
+
+// Telegram bot havolasi: t.me/<bot>?start=p_KOD
+const PARENT_START_PREFIX = 'p_';
 
 const toObjectId = (id) => new mongoose.Types.ObjectId(String(id));
 
@@ -273,6 +277,56 @@ const getDailyActivity = async (studentId) => {
   });
 };
 
+// ─────────────────────────────────────────
+// TELEGRAM BOT ORQALI ULASH
+// ─────────────────────────────────────────
+
+// "/start p_K7M2QX" → "K7M2QX". Prefiks bor-u kod yaroqsiz bo'lsa '' (bot "kod noto'g'ri" deydi),
+// prefiks yo'q bo'lsa null (bu ota-ona havolasi emas)
+const parseParentStartParam = (param) => {
+  if (!param || !param.startsWith(PARENT_START_PREFIX)) return null;
+  const code = param.slice(PARENT_START_PREFIX.length).trim().toUpperCase();
+  return CODE_PATTERN.test(code) ? code : '';
+};
+
+const isActiveCode = async (code) =>
+  !!code && !!(await ParentLinkCode.exists({ code, expiresAt: { $gt: new Date() } }));
+
+// Tasdiqlanmagan ota-ona: kod saqlanadi, tasdiqlangach linkPendingCode ulaydi
+const savePendingCode = (userId, code) =>
+  User.updateOne({ _id: userId }, { pendingParentCode: code });
+
+// Admin ota-onani tasdiqlaganda chaqiriladi. Kod shu orada eskirgan/ishlatilgan bo'lsa —
+// ota-onaga yangi kod so'rashi kerakligi aytiladi. Natija bildirishnoma (va Telegram) orqali
+const linkPendingCode = async (parent) => {
+  const code = parent?.pendingParentCode;
+  if (!code) return null;
+  await User.updateOne({ _id: parent._id }, { pendingParentCode: null });
+  if (parent.role !== 'parent') return null;
+
+  try {
+    const { child } = await linkByCode(parent, code);
+    await notificationService.createNotification({
+      userId: parent._id,
+      type: 'system',
+      title: 'Farzandingiz ulandi',
+      message: `${child.name} hisobingizga ulandi. Test natijalari va haftalik hisobot shu yerga keladi`,
+      meta: { studentId: child._id },
+      url: `${FRONTEND_URL}/parent/children/${child._id}`,
+      buttonText: "📊 Natijalarni ko'rish",
+    });
+    return { child };
+  } catch (error) {
+    await notificationService.createNotification({
+      userId: parent._id,
+      type: 'system',
+      title: "Farzandni ulab bo'lmadi",
+      message: `${error.message}. Farzandingizdan yangi QR kod yoki 6 belgili kod so'rang`,
+    });
+    return { error };
+  }
+};
+
 // GET /parents/children/:studentId — farzand bo'yicha batafsil hisobot
 const getChildSummary = async (parentId, studentId) => {
   await assertLinked(parentId, studentId);
@@ -502,6 +556,10 @@ module.exports = {
   regenerateMyCode,
   getMyParents,
   linkByCode,
+  parseParentStartParam,
+  isActiveCode,
+  savePendingCode,
+  linkPendingCode,
   getChildren,
   getChildSummary,
   getChildAttempts,
