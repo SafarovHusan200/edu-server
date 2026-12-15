@@ -76,6 +76,7 @@ const getTeacherStats = async (teacherId) => {
     },
     rating: {
       avg: avgRating,
+      count: ratingCountSum,
     },
     revenue: {
       total: revenueAgg[0]?.total ?? 0,
