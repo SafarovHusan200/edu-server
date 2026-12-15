@@ -369,8 +369,57 @@ describe('Ota-onalar', () => {
       expect(notifs[0].message).toContain('Faol');
       expect(notifs[0].message).toContain("O'rtacha ball: 70%");
       expect(notifs[0].message).toContain('Dangasa');
-      expect(notifs[0].message).toContain('birorta ham test topshirmadi');
+      // Test berilmagan — test haqida hech narsa yozilmaydi, faqat olmoslar
+      const idleBlock = notifs[0].message.split('\n\n').find((b) => b.includes('Dangasa'));
+      expect(idleBlock).not.toMatch(/test/i);
+      expect(idleBlock).toContain("Bu hafta olmos to'plamadi");
       expect(await Notification.countDocuments({ user: blocked._id })).toBe(0);
+    });
+
+    test("haftalik hisobot: ochiq testni topshirmagani va to'plagan olmoslari yoziladi", async () => {
+      const { user: teacher } = await createUser({ role: 'teacher' });
+      const { user: child } = await createUser({ name: 'Bobur', grade: { number: 5, letter: 'A' } });
+      const { user: quiet } = await createUser({ name: 'Jasur', grade: { number: 7, letter: 'B' } });
+      const { user: parent } = await createUser({ role: 'parent' });
+      await ParentLink.create([
+        { parent: parent._id, student: child._id, via: 'admin' },
+        { parent: parent._id, student: quiet._id, via: 'admin' },
+      ]);
+
+      const base = { targetType: 'standalone', createdBy: teacher._id, passingScore: 60, timeLimit: 30 };
+      // 5-sinfga shu hafta ochilgan 2 ta test — Bobur birortasiga kirmagan
+      await Quiz.create([
+        { ...base, title: 'Matematika', isActive: true, targetGrades: [{ number: 5, letter: null }] },
+        { ...base, title: 'Ona tili', isActive: true, targetGrades: [{ number: 5, letter: 'A' }] },
+        // Boshqa parallel, nofaol va bir oy oldingi muddatsiz test — hisoblanmaydi
+        { ...base, title: 'Fizika', isActive: true, targetGrades: [{ number: 5, letter: 'B' }] },
+        { ...base, title: 'Kimyo', isActive: false, targetGrades: [{ number: 5, letter: null }] },
+      ]);
+      const old = await Quiz.create({
+        ...base, title: 'Tarix', isActive: true, targetGrades: [{ number: 5, letter: null }],
+      });
+      await Quiz.collection.updateOne(
+        { _id: old._id },
+        { $set: { createdAt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) } }
+      );
+
+      await changeDiamonds({ userId: child._id, delta: 40, source: 'lesson' });
+      await changeDiamonds({ userId: child._id, delta: 5, source: 'spin' });
+      await changeDiamonds({ userId: child._id, delta: -30, source: 'reward' });
+
+      await sendWeeklyReports();
+      const { message } = await Notification.findOne({ user: parent._id });
+      const [boburBlock, jasurBlock] = ['Bobur', 'Jasur'].map((n) =>
+        message.split('\n\n').find((b) => b.includes(n))
+      );
+
+      expect(boburBlock).toMatch(/2 ta test ochiq edi, lekin topshirmadi: (Matematika, Ona tili|Ona tili, Matematika)/);
+      expect(boburBlock).not.toMatch(/Fizika|Kimyo|Tarix/);
+      expect(boburBlock).toContain("Bu hafta to'plagan olmoslari: +45 · jami: 15");
+      expect(boburBlock).toContain("Sovg'alarga sarfladi: 30 olmos");
+      // 7-sinfga test berilmagan — faqat olmoslar
+      expect(jasurBlock).not.toMatch(/test/i);
+      expect(jasurBlock).toContain("Bu hafta olmos to'plamadi");
     });
   });
 });
