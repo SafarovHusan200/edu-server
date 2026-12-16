@@ -106,6 +106,19 @@ const getAllRedemptions = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, "Barcha so'rovlar", { redemptions, meta }));
 });
 
+// GET /api/v1/rewards/redemptions/export — admin, PDF fayl
+const exportRedemptions = asyncHandler(async (req, res) => {
+  const { status, search } = req.query;
+  const pdf = await rewardService.exportRedemptionsPdf({ status, search });
+  const date = new Date().toISOString().slice(0, 10);
+  const stage = typeof status === 'string' && status ? status.replace(',', '-') : 'all';
+
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="mukofot-sorovlari-${stage}-${date}.pdf"`);
+  res.setHeader('Content-Length', pdf.length);
+  res.status(200).end(pdf);
+});
+
 // PATCH /api/v1/rewards/redemptions/:id/approve — admin
 const approveRedemption = asyncHandler(async (req, res) => {
   const redemption = await rewardService.approveRedemption(req.params.id, req.user.id);
@@ -142,6 +155,7 @@ module.exports = {
   redeemReward,
   getMyRedemptions,
   getAllRedemptions,
+  exportRedemptions,
   approveRedemption,
   rejectRedemption,
   deliverRedemption,

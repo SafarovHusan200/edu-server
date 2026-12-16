@@ -14,6 +14,7 @@ const {
   rejectRedemptionValidation,
   deliverRedemptionValidation,
   listRedemptionsValidation,
+  exportRedemptionsValidation,
 } = require('./reward.validation');
 
 const STAFF_ROLES = ['admin', 'superadmin'];
@@ -89,6 +90,35 @@ router.get(
   listRedemptionsValidation,
   validate,
   rewardController.getAllRedemptions
+);
+
+/**
+ * @swagger
+ * /rewards/redemptions/export:
+ *   get:
+ *     summary: "Mukofot so'rovlarini PDF qilib yuklab olish"
+ *     tags: [Rewards]
+ *     description: "Ruxsat: admin, superadmin. Ro'yxatdagi status va search filtrlari bilan bir xil ishlaydi (ko'pi bilan 5000 ta)."
+ *     parameters:
+ *       - { name: status, in: query, schema: { type: string, example: "delivered,rejected" } }
+ *       - { name: search, in: query, schema: { type: string } }
+ *     responses:
+ *       200:
+ *         description: PDF fayl
+ *         content:
+ *           application/pdf:
+ *             schema: { type: string, format: binary }
+ *       401: { $ref: '#/components/responses/Unauthorized' }
+ *       403: { $ref: '#/components/responses/Forbidden' }
+ */
+// GET /api/v1/rewards/redemptions/export — admin
+router.get(
+  '/redemptions/export',
+  authenticate,
+  authorize(...STAFF_ROLES),
+  exportRedemptionsValidation,
+  validate,
+  rewardController.exportRedemptions
 );
 
 /**

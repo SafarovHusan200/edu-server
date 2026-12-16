@@ -53,7 +53,8 @@ app.use((req, res, next) => {
   if (req.path.startsWith('/api-docs')) return next();
   helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } })(req, res, next);
 });
-app.use(cors({ origin: getCorsOrigin() }));
+// Content-Disposition — frontend boshqa domendan PDF yuklaganda fayl nomini o'qiy olsin
+app.use(cors({ origin: getCorsOrigin(), exposedHeaders: ['Content-Disposition'] }));
 app.use(express.json()); // JSON body parser
 app.use(express.urlencoded({ extended: true }));
 

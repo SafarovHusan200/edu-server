@@ -74,8 +74,19 @@ const listRedemptionsValidation = [
     .withMessage("userId noto'g'ri formatda"),
 ];
 
+// PDF eksport: status — bitta yoki vergul bilan bir nechta holat
+const exportRedemptionsValidation = [
+  query('status')
+    .optional({ values: 'falsy' })
+    .isString()
+    .matches(/^(pending|approved|delivered|rejected)(,(pending|approved|delivered|rejected))*$/)
+    .withMessage("status noto'g'ri"),
+  query('search').optional().isString().isLength({ max: 100 }).withMessage("Qidiruv so'zi juda uzun"),
+];
+
 module.exports = {
   reorderRewardsValidation,
+  exportRedemptionsValidation,
   listRedemptionsValidation,
   rewardValidation,
   rejectRedemptionValidation,

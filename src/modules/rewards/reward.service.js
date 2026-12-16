@@ -9,6 +9,7 @@ const notificationService = require('../notifications/notification.service');
 const ApiError = require('../../utils/ApiError');
 const { getPagination, buildMeta } = require('../../utils/paginate');
 const { frontendLinks } = require('../../config/frontendLinks');
+const { renderTablePdf } = require('../../utils/pdfTable');
 
 // Qidiruv matnidagi regex maxsus belgilarini ekranlaydi ("(", "*" va h.k. xato bermasligi uchun)
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -178,8 +179,8 @@ const getMyRedemptions = async (studentId, { page, limit }) => {
   return { redemptions, meta: buildMeta(total, currentPage, pageLimit) };
 };
 
-const getAllRedemptions = async ({ page, limit, status, search, userId }) => {
-  const { skip, limit: pageLimit, page: currentPage } = getPagination({ page, limit });
+// Ro'yxat va PDF eksport uchun umumiy filtr
+const buildRedemptionFilter = async ({ status, search, userId }) => {
   const filter = {};
   if (userId) filter.student = userId;
   // "status=delivered,rejected" kabi bir nechta holatni ham qabul qiladi (Arxiv tabi uchun)
@@ -195,6 +196,12 @@ const getAllRedemptions = async ({ page, limit, status, search, userId }) => {
     ]);
     filter.$or = [{ student: { $in: studentIds } }, { reward: { $in: rewardIds } }];
   }
+  return filter;
+};
+
+const getAllRedemptions = async ({ page, limit, status, search, userId }) => {
+  const { skip, limit: pageLimit, page: currentPage } = getPagination({ page, limit });
+  const filter = await buildRedemptionFilter({ status, search, userId });
 
   const [redemptions, total] = await Promise.all([
     RewardRedemption.find(filter)
@@ -210,6 +217,106 @@ const getAllRedemptions = async ({ page, limit, status, search, userId }) => {
   ]);
 
   return { redemptions, meta: buildMeta(total, currentPage, pageLimit) };
+};
+
+const EXPORT_MAX_ROWS = 5000;
+
+const REDEMPTION_STATUS_LABELS = {
+  pending: 'Kutilmoqda',
+  approved: 'Tasdiqlangan',
+  delivered: 'Topshirilgan',
+  rejected: 'Rad etilgan',
+};
+
+const tashkentDateTime = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Asia/Tashkent',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+const formatDateTime = (d) => (d ? tashkentDateTime.format(new Date(d)).replace(',', '') : '');
+const formatNumber = (n) => String(Math.round(n ?? 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+// Holatdan keyingi izoh: kim tasdiqladi/topshirdi/rad etdi va sabab
+const redemptionDetails = (r) => {
+  const parts = [];
+  if (r.status === 'approved' && r.approvedBy?.name) parts.push(`Tasdiqladi: ${r.approvedBy.name}`);
+  if (r.status === 'delivered') {
+    if (r.deliveredBy?.name) parts.push(`Topshirdi: ${r.deliveredBy.name}`);
+    if (r.deliveredAt) parts.push(formatDateTime(r.deliveredAt));
+    if (r.deliveryNote) parts.push(`«${r.deliveryNote}»`);
+  }
+  if (r.status === 'rejected') {
+    if (r.rejectedBy?.name) parts.push(`Rad etdi: ${r.rejectedBy.name}`);
+    if (r.rejectReason) parts.push(`«${r.rejectReason}»`);
+    parts.push('olmos qaytarildi');
+  }
+  return parts.join(' · ');
+};
+
+const exportTitle = (status) => {
+  if (status === 'pending') return 'Kutilmoqda';
+  if (status === 'approved') return 'Tasdiqlangan';
+  if (status === 'delivered') return 'Topshirilganlar';
+  if (status === 'rejected') return 'Rad etilganlar';
+  if (status === 'delivered,rejected') return 'Tarix';
+  return 'Barchasi';
+};
+
+// GET /rewards/redemptions/export — admin: filtrdagi barcha so'rovlar PDF ko'rinishida
+const exportRedemptionsPdf = async ({ status, search }) => {
+  const filter = await buildRedemptionFilter({ status, search });
+  const redemptions = await RewardRedemption.find(filter)
+    .populate('reward', 'title')
+    .populate('student', 'name phone grade')
+    .populate('approvedBy', 'name')
+    .populate('rejectedBy', 'name')
+    .populate('deliveredBy', 'name')
+    .sort({ createdAt: -1 })
+    .limit(EXPORT_MAX_ROWS)
+    .lean();
+
+  const totalDiamonds = redemptions.reduce((s, r) => s + (r.diamondsSpent ?? 0), 0);
+  const term = typeof search === 'string' ? search.trim() : '';
+  const subtitle = [
+    term ? `Qidiruv: «${term}»` : null,
+    `${redemptions.length} ta so'rov`,
+    `jami ${formatNumber(totalDiamonds)} olmos`,
+    formatDateTime(new Date()),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const rows = redemptions.map((r, i) => ({
+    no: i + 1,
+    reward: r.reward?.title ?? '—',
+    student: r.student?.name ?? '—',
+    phone: r.student?.phone ?? '',
+    grade: r.student?.grade?.number ? `${r.student.grade.number}-${r.student.grade.letter ?? ''}` : '',
+    diamonds: formatNumber(r.diamondsSpent),
+    createdAt: formatDateTime(r.createdAt),
+    status: REDEMPTION_STATUS_LABELS[r.status] ?? r.status,
+    details: redemptionDetails(r),
+  }));
+
+  return renderTablePdf({
+    title: `Mukofot so'rovlari — ${exportTitle(status)}`,
+    subtitle,
+    columns: [
+      { key: 'no', label: '#', width: 3, align: 'right' },
+      { key: 'reward', label: 'Mukofot', width: 14 },
+      { key: 'student', label: "O'quvchi", width: 15 },
+      { key: 'phone', label: 'Telefon', width: 9 },
+      { key: 'grade', label: 'Sinf', width: 4 },
+      { key: 'diamonds', label: 'Olmos', width: 5, align: 'right' },
+      { key: 'createdAt', label: "So'rov vaqti", width: 11 },
+      { key: 'status', label: 'Holat', width: 8 },
+      { key: 'details', label: 'Izoh', width: 20 },
+    ],
+    rows,
+  });
 };
 
 // PATCH /rewards/redemptions/:id/approve — admin: bosqich 1, so'rovni ko'rib chiqib tasdiqlaydi
@@ -328,6 +435,7 @@ module.exports = {
   redeemReward,
   getMyRedemptions,
   getAllRedemptions,
+  exportRedemptionsPdf,
   approveRedemption,
   rejectRedemption,
   deliverRedemption,
