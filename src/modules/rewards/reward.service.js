@@ -219,6 +219,111 @@ const getAllRedemptions = async ({ page, limit, status, search, userId }) => {
   return { redemptions, meta: buildMeta(total, currentPage, pageLimit) };
 };
 
+const GROUP_POPULATE = [
+  ['reward', 'title image cost'],
+  ['student', 'name phone grade tarif'],
+  ['approvedBy', 'name phone'],
+  ['rejectedBy', 'name phone'],
+  ['deliveredBy', 'name phone'],
+];
+
+// GET /rewards/redemptions/grouped — admin: so'rovlar o'quvchi bo'yicha guruhlangan.
+// Sahifalash o'quvchilar bo'yicha, shuning uchun bitta o'quvchining sovg'alari hech qachon
+// ikki sahifaga bo'linib ketmaydi. Eng so'nggi so'rov bergan o'quvchi birinchi.
+const getGroupedRedemptions = async ({ page, limit, status, search }) => {
+  const { skip, limit: pageLimit, page: currentPage } = getPagination({ page, limit });
+  const filter = await buildRedemptionFilter({ status, search });
+
+  const [result] = await RewardRedemption.aggregate([
+    { $match: filter },
+    { $group: { _id: '$student', lastAt: { $max: '$createdAt' } } },
+    { $sort: { lastAt: -1, _id: 1 } },
+    { $facet: { page: [{ $skip: skip }, { $limit: pageLimit }], total: [{ $count: 'n' }] } },
+  ]);
+  const studentIds = result.page.map((g) => g._id);
+  const total = result.total[0]?.n ?? 0;
+
+  let query = RewardRedemption.find({ ...filter, student: { $in: studentIds } }).sort({ createdAt: -1 });
+  for (const [pathName, select] of GROUP_POPULATE) query = query.populate(pathName, select);
+  const redemptions = await query;
+
+  const byStudent = new Map(studentIds.map((id) => [String(id), []]));
+  for (const r of redemptions) byStudent.get(String(r.student?._id ?? r.student))?.push(r);
+
+  const groups = studentIds.map((id) => {
+    const items = byStudent.get(String(id)) ?? [];
+    return {
+      student: items[0]?.student ?? null,
+      redemptions: items,
+      count: items.length,
+      totalDiamonds: items.reduce((sum, r) => sum + (r.diamondsSpent ?? 0), 0),
+    };
+  });
+
+  return { groups, meta: buildMeta(total, currentPage, pageLimit) };
+};
+
+const BULK_MAX = 100;
+
+const BULK_ACTIONS = {
+  approve: {
+    from: 'pending',
+    set: (adminId) => ({ status: 'approved', approvedBy: adminId, approvedAt: new Date() }),
+    notify: (titles) => ({
+      title: titles.length > 1 ? "Tabriklaymiz, so'rovlaringiz tasdiqlandi✅" : "Tabriklaymiz, so'rovingiz tasdiqlandi✅",
+      message: `🎁 ${titles.length > 1 ? "Sovg'alar" : "Sovg'a"}: ${titles.join(', ')}\n So'rovingiz admin tomonidan tasdiqlandi, yetkazib berilishini kuting`,
+    }),
+  },
+  deliver: {
+    from: 'approved',
+    set: (adminId, note) => ({ status: 'delivered', deliveredBy: adminId, deliveredAt: new Date(), deliveryNote: note ?? '' }),
+    notify: (titles) => ({
+      title: titles.length > 1 ? "📦 Sovg'alaringiz yetkazildi!" : "📦 Sovg'angiz yetkazildi!",
+      message: `🎁 ${titles.length > 1 ? "Sovg'alar" : "Sovg'a"}: ${titles.join(', ')}\n✅ Sizga topshirildi`,
+    }),
+  },
+};
+
+// POST /rewards/redemptions/bulk — admin: bir o'quvchining (yoki bir nechta) so'rovlarini
+// birdaniga tasdiqlash yoki topshirish. Holati mos kelmaydiganlari o'tkazib yuboriladi.
+// Har bir o'quvchiga bitta umumiy bildirishnoma yuboriladi.
+const bulkUpdateRedemptions = async ({ action, ids, adminId, note }) => {
+  const config = BULK_ACTIONS[action];
+  if (!config) throw new ApiError(400, "Noma'lum amal");
+  const uniqueIds = [...new Set(ids.map(String))].slice(0, BULK_MAX);
+
+  const updated = [];
+  for (const id of uniqueIds) {
+    // Holat sharti bilan — parallel bosilgan tugma ikki marta o'zgartirmaydi
+    const doc = await RewardRedemption.findOneAndUpdate(
+      { _id: id, status: config.from },
+      { $set: config.set(adminId, note) },
+      { new: true }
+    ).populate('reward', 'title');
+    if (doc) updated.push(doc);
+  }
+
+  const byStudent = new Map();
+  for (const r of updated) {
+    const key = String(r.student);
+    if (!byStudent.has(key)) byStudent.set(key, []);
+    byStudent.get(key).push(r);
+  }
+  for (const [studentId, items] of byStudent) {
+    const titles = items.map((r) => `"${r.reward?.title ?? "Noma'lum sovg'a"}"`);
+    await notificationService.createNotification({
+      userId: studentId,
+      type: 'reward',
+      ...config.notify(titles),
+      meta: { redemptionIds: items.map((r) => r._id) },
+      url: frontendLinks.myRedemptions(),
+      buttonText: '📦 Yutuqlarim',
+    });
+  }
+
+  return { updated: updated.length, skipped: uniqueIds.length - updated.length };
+};
+
 const EXPORT_MAX_ROWS = 5000;
 
 const REDEMPTION_STATUS_LABELS = {
@@ -239,23 +344,6 @@ const tashkentDateTime = new Intl.DateTimeFormat('ru-RU', {
 const formatDateTime = (d) => (d ? tashkentDateTime.format(new Date(d)).replace(',', '') : '');
 const formatNumber = (n) => String(Math.round(n ?? 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
-// Holatdan keyingi izoh: kim tasdiqladi/topshirdi/rad etdi va sabab
-const redemptionDetails = (r) => {
-  const parts = [];
-  if (r.status === 'approved' && r.approvedBy?.name) parts.push(`Tasdiqladi: ${r.approvedBy.name}`);
-  if (r.status === 'delivered') {
-    if (r.deliveredBy?.name) parts.push(`Topshirdi: ${r.deliveredBy.name}`);
-    if (r.deliveredAt) parts.push(formatDateTime(r.deliveredAt));
-    if (r.deliveryNote) parts.push(`«${r.deliveryNote}»`);
-  }
-  if (r.status === 'rejected') {
-    if (r.rejectedBy?.name) parts.push(`Rad etdi: ${r.rejectedBy.name}`);
-    if (r.rejectReason) parts.push(`«${r.rejectReason}»`);
-    parts.push('olmos qaytarildi');
-  }
-  return parts.join(' · ');
-};
-
 const exportTitle = (status) => {
   if (status === 'pending') return 'Kutilmoqda';
   if (status === 'approved') return 'Tasdiqlangan';
@@ -265,56 +353,98 @@ const exportTitle = (status) => {
   return 'Barchasi';
 };
 
-// GET /rewards/redemptions/export — admin: filtrdagi barcha so'rovlar PDF ko'rinishida
+const gradeLabel = (student) =>
+  student?.grade?.number ? `${student.grade.number}-${student.grade.letter ?? ''}` : '';
+
+// Bir xil sovg'alarni birlashtiradi: "Znachok × 3". Bir nechta holat tanlangan bo'lsa
+// (Tarix), har bir qatorga holati qo'shiladi.
+const rewardLines = (items, withStatus) => {
+  const counts = new Map();
+  for (const r of items) {
+    const title = r.reward?.title ?? '—';
+    const key = withStatus ? `${title}\u0000${r.status}` : title;
+    const entry = counts.get(key) ?? { title, status: r.status, n: 0 };
+    entry.n += 1;
+    counts.set(key, entry);
+  }
+  return [...counts.values()]
+    .map((e) => {
+      const base = e.n > 1 ? `${e.title} × ${e.n}` : e.title;
+      return withStatus ? `${base} (${REDEMPTION_STATUS_LABELS[e.status]?.toLowerCase() ?? e.status})` : base;
+    })
+    .join('\n');
+};
+
+// GET /rewards/redemptions/export — admin: filtrdagi so'rovlar PDF ko'rinishida.
+// Har bir o'quvchi bitta qatorda (barcha sovg'alari bilan), sinf va ism bo'yicha tartiblangan —
+// taqdirlash marosimida o'quvchini bir marta chaqirib, hammasini topshirish uchun.
 const exportRedemptionsPdf = async ({ status, search }) => {
   const filter = await buildRedemptionFilter({ status, search });
   const redemptions = await RewardRedemption.find(filter)
     .populate('reward', 'title')
     .populate('student', 'name phone grade')
-    .populate('approvedBy', 'name')
-    .populate('rejectedBy', 'name')
-    .populate('deliveredBy', 'name')
     .sort({ createdAt: -1 })
     .limit(EXPORT_MAX_ROWS)
     .lean();
 
+  const groups = new Map();
+  for (const r of redemptions) {
+    const key = String(r.student?._id ?? r.student);
+    if (!groups.has(key)) groups.set(key, { student: r.student, items: [] });
+    groups.get(key).items.push(r);
+  }
+
+  const sorted = [...groups.values()].sort((a, b) => {
+    const ga = a.student?.grade ?? {};
+    const gb = b.student?.grade ?? {};
+    return (
+      (ga.number ?? 99) - (gb.number ?? 99) ||
+      String(ga.letter ?? '').localeCompare(String(gb.letter ?? '')) ||
+      String(a.student?.name ?? '').localeCompare(String(b.student?.name ?? ''))
+    );
+  });
+
+  const multiStatus = typeof status !== 'string' || !status || status.includes(',');
+  const forCeremony = status === 'pending' || status === 'approved';
   const totalDiamonds = redemptions.reduce((s, r) => s + (r.diamondsSpent ?? 0), 0);
   const term = typeof search === 'string' ? search.trim() : '';
   const subtitle = [
     term ? `Qidiruv: «${term}»` : null,
-    `${redemptions.length} ta so'rov`,
+    `${sorted.length} ta o'quvchi`,
+    `${redemptions.length} ta sovg'a`,
     `jami ${formatNumber(totalDiamonds)} olmos`,
     formatDateTime(new Date()),
   ]
     .filter(Boolean)
     .join(' · ');
 
-  const rows = redemptions.map((r, i) => ({
+  const rows = sorted.map((g, i) => ({
     no: i + 1,
-    reward: r.reward?.title ?? '—',
-    student: r.student?.name ?? '—',
-    phone: r.student?.phone ?? '',
-    grade: r.student?.grade?.number ? `${r.student.grade.number}-${r.student.grade.letter ?? ''}` : '',
-    diamonds: formatNumber(r.diamondsSpent),
-    createdAt: formatDateTime(r.createdAt),
-    status: REDEMPTION_STATUS_LABELS[r.status] ?? r.status,
-    details: redemptionDetails(r),
+    student: g.student?.name ?? '—',
+    grade: gradeLabel(g.student),
+    phone: g.student?.phone ?? '',
+    rewards: rewardLines(g.items, multiStatus),
+    count: g.items.length,
+    diamonds: formatNumber(g.items.reduce((s, r) => s + (r.diamondsSpent ?? 0), 0)),
+    mark: '',
   }));
+
+  const columns = [
+    { key: 'no', label: '#', width: 3, align: 'right' },
+    { key: 'student', label: "O'quvchi", width: 16 },
+    { key: 'grade', label: 'Sinf', width: 4 },
+    { key: 'phone', label: 'Telefon', width: 9 },
+    { key: 'rewards', label: "Sovg'alar", width: 26 },
+    { key: 'count', label: 'Soni', width: 4, align: 'right' },
+    { key: 'diamonds', label: 'Olmos', width: 6, align: 'right' },
+  ];
+  // Marosimda topshirilganini qo'lda belgilash uchun bo'sh ustun
+  if (forCeremony) columns.push({ key: 'mark', label: 'Berildi ✓', width: 7 });
 
   return renderTablePdf({
     title: `Mukofot so'rovlari — ${exportTitle(status)}`,
     subtitle,
-    columns: [
-      { key: 'no', label: '#', width: 3, align: 'right' },
-      { key: 'reward', label: 'Mukofot', width: 14 },
-      { key: 'student', label: "O'quvchi", width: 15 },
-      { key: 'phone', label: 'Telefon', width: 9 },
-      { key: 'grade', label: 'Sinf', width: 4 },
-      { key: 'diamonds', label: 'Olmos', width: 5, align: 'right' },
-      { key: 'createdAt', label: "So'rov vaqti", width: 11 },
-      { key: 'status', label: 'Holat', width: 8 },
-      { key: 'details', label: 'Izoh', width: 20 },
-    ],
+    columns,
     rows,
   });
 };
@@ -435,6 +565,8 @@ module.exports = {
   redeemReward,
   getMyRedemptions,
   getAllRedemptions,
+  getGroupedRedemptions,
+  bulkUpdateRedemptions,
   exportRedemptionsPdf,
   approveRedemption,
   rejectRedemption,

@@ -106,6 +106,21 @@ const getAllRedemptions = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, "Barcha so'rovlar", { redemptions, meta }));
 });
 
+// GET /api/v1/rewards/redemptions/grouped — admin, o'quvchi bo'yicha guruhlangan
+const getGroupedRedemptions = asyncHandler(async (req, res) => {
+  const { page, limit, status, search } = req.query;
+  const { groups, meta } = await rewardService.getGroupedRedemptions({ page, limit, status, search });
+  res.status(200).json(new ApiResponse(200, "O'quvchilar bo'yicha so'rovlar", { groups, meta }));
+});
+
+// POST /api/v1/rewards/redemptions/bulk — admin, bir nechta so'rovni birdaniga
+const bulkUpdateRedemptions = asyncHandler(async (req, res) => {
+  const { action, ids, note } = req.body;
+  const result = await rewardService.bulkUpdateRedemptions({ action, ids, note, adminId: req.user.id });
+  const verb = action === 'approve' ? 'tasdiqlandi' : 'topshirildi deb belgilandi';
+  res.status(200).json(new ApiResponse(200, `${result.updated} ta so'rov ${verb}`, result));
+});
+
 // GET /api/v1/rewards/redemptions/export — admin, PDF fayl
 const exportRedemptions = asyncHandler(async (req, res) => {
   const { status, search } = req.query;
@@ -155,6 +170,8 @@ module.exports = {
   redeemReward,
   getMyRedemptions,
   getAllRedemptions,
+  getGroupedRedemptions,
+  bulkUpdateRedemptions,
   exportRedemptions,
   approveRedemption,
   rejectRedemption,

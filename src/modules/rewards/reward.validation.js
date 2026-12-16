@@ -84,8 +84,17 @@ const exportRedemptionsValidation = [
   query('search').optional().isString().isLength({ max: 100 }).withMessage("Qidiruv so'zi juda uzun"),
 ];
 
+// POST /rewards/redemptions/bulk
+const bulkRedemptionsValidation = [
+  body('action').isIn(['approve', 'deliver']).withMessage("action 'approve' yoki 'deliver' bo'lishi kerak"),
+  body('ids').isArray({ min: 1, max: 100 }).withMessage("ids 1 tadan 100 tagacha so'rov ID'si bo'lishi kerak"),
+  body('ids.*').isMongoId().withMessage("ID noto'g'ri formatda"),
+  body('note').optional().trim().isLength({ max: 500 }).withMessage("Izoh 500 ta belgidan oshmasligi kerak"),
+];
+
 module.exports = {
   reorderRewardsValidation,
+  bulkRedemptionsValidation,
   exportRedemptionsValidation,
   listRedemptionsValidation,
   rewardValidation,

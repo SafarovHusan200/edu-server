@@ -15,6 +15,7 @@ const {
   deliverRedemptionValidation,
   listRedemptionsValidation,
   exportRedemptionsValidation,
+  bulkRedemptionsValidation,
 } = require('./reward.validation');
 
 const STAFF_ROLES = ['admin', 'superadmin'];
@@ -90,6 +91,73 @@ router.get(
   listRedemptionsValidation,
   validate,
   rewardController.getAllRedemptions
+);
+
+/**
+ * @swagger
+ * /rewards/redemptions/grouped:
+ *   get:
+ *     summary: "Mukofot so'rovlari o'quvchi bo'yicha guruhlangan"
+ *     tags: [Rewards]
+ *     description: >
+ *       Ruxsat: admin, superadmin. status va search ro'yxatdagi kabi. Sahifalash o'quvchilar
+ *       bo'yicha (limit — o'quvchilar soni), har bir guruhda o'sha o'quvchining filtrga mos
+ *       barcha so'rovlari bor.
+ *     parameters:
+ *       - { name: status, in: query, schema: { type: string, example: "approved" } }
+ *       - { name: search, in: query, schema: { type: string } }
+ *       - { name: page, in: query, schema: { type: integer, default: 1 } }
+ *       - { name: limit, in: query, schema: { type: integer, maximum: 100 } }
+ *     responses:
+ *       200: { description: "data: { groups: [{ student, redemptions, count, totalDiamonds }], meta }" }
+ *       401: { $ref: '#/components/responses/Unauthorized' }
+ *       403: { $ref: '#/components/responses/Forbidden' }
+ */
+// GET /api/v1/rewards/redemptions/grouped — admin
+router.get(
+  '/redemptions/grouped',
+  authenticate,
+  authorize(...STAFF_ROLES),
+  exportRedemptionsValidation,
+  validate,
+  rewardController.getGroupedRedemptions
+);
+
+/**
+ * @swagger
+ * /rewards/redemptions/bulk:
+ *   post:
+ *     summary: "Bir nechta so'rovni birdaniga tasdiqlash yoki topshirish"
+ *     tags: [Rewards]
+ *     description: >
+ *       Ruxsat: admin, superadmin. approve — faqat 'pending', deliver — faqat 'approved'
+ *       holatidagilar o'zgaradi, qolganlari o'tkazib yuboriladi. Har bir o'quvchiga bitta
+ *       umumiy bildirishnoma boradi.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [action, ids]
+ *             properties:
+ *               action: { type: string, enum: [approve, deliver] }
+ *               ids: { type: array, maxItems: 100, items: { type: string } }
+ *               note: { type: string, maxLength: 500 }
+ *     responses:
+ *       200: { description: "data: { updated, skipped }" }
+ *       401: { $ref: '#/components/responses/Unauthorized' }
+ *       403: { $ref: '#/components/responses/Forbidden' }
+ *       422: { description: Validatsiya xatosi }
+ */
+// POST /api/v1/rewards/redemptions/bulk — admin
+router.post(
+  '/redemptions/bulk',
+  authenticate,
+  authorize(...STAFF_ROLES),
+  bulkRedemptionsValidation,
+  validate,
+  rewardController.bulkUpdateRedemptions
 );
 
 /**
