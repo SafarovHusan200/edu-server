@@ -19,9 +19,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Testlar Node 24 da: sanitize-html 2.18+ ichidagi htmlparser2 faqat ESM, Jest esa
+      # ESM paketni require() bilan faqat Node 24 + --experimental-vm-modules da yuklay oladi
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.20.0' # serverdagi bilan bir xil
+          node-version: '24.14.1'
           cache: npm
 
       # mongodb-memory-server har safar ~100MB mongod yuklab olmasligi uchun
@@ -33,6 +35,14 @@ jobs:
 
       - run: npm ci # aynan package-lock.json'dagi versiyalar
       - run: npm test
+
+      # Server Node 22.20 da ishlaydi — ilova u yerda ham yuklanishini tekshiramiz
+      # (require(esm) Node 22.12+ da Jest'siz ishlaydi)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.20.0' # serverdagi bilan bir xil
+      - name: Server Node versiyasida yuklanish
+        run: node -e "require('./src/app'); console.log('OK', process.version); process.exit(0)"
 
   # 2. Deploy — faqat testlar o'tgandan keyin
   deploy:
