@@ -29,6 +29,7 @@ const boardShareRoutes = require('../modules/board-shares/boardShare.routes');
 const parentRoutes = require('../modules/parents/parent.routes');
 const toolUsageRoutes = require('../modules/tool-usage/toolUsage.routes');
 const monitoringRoutes = require('../modules/monitoring/monitoring.routes');
+const reportRoutes = require('../modules/reports/report.routes');
 
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
@@ -56,5 +57,6 @@ router.use('/board-shares', boardShareRoutes);
 router.use('/parents', parentRoutes);
 router.use('/tool-usage', toolUsageRoutes);
 router.use('/monitoring', monitoringRoutes);
+router.use('/reports', reportRoutes);
 
 module.exports = router;

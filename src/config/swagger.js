@@ -127,7 +127,7 @@ const definition = {
           telegramUsername: { type: 'string', nullable: true },
           avatar: { type: 'string', nullable: true },
           grade: { $ref: '#/components/schemas/Grade' },
-          role: { type: 'string', enum: ['student', 'teacher', 'admin', 'superadmin'] },
+          role: { type: 'string', enum: ['student', 'teacher', 'parent', 'director', 'admin', 'superadmin'] },
           tarif: { type: 'string', enum: ['standart', 'premium'] },
           premiumExpiresAt: {
             type: 'string',

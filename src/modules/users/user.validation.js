@@ -55,7 +55,7 @@ const createUserValidation = [
     .notEmpty()
     .withMessage('Role kiritilishi shart')
     .bail()
-    .isIn(['student', 'teacher', 'parent', 'admin', 'superadmin'])
+    .isIn(['student', 'teacher', 'parent', 'director', 'admin', 'superadmin'])
     .withMessage("role noto'g'ri qiymat"),
 
   body('tarif')
@@ -104,7 +104,7 @@ const updateUserValidation = [
 
   body('role')
     .optional()
-    .isIn(['student', 'teacher', 'parent', 'admin', 'superadmin'])
+    .isIn(['student', 'teacher', 'parent', 'director', 'admin', 'superadmin'])
     .withMessage("role noto'g'ri qiymat"),
 
   body('tarif')
@@ -145,7 +145,7 @@ const classRosterValidation = [
 const listUsersValidation = [
   query('role')
     .optional({ values: 'falsy' })
-    .isIn(['student', 'teacher', 'parent', 'admin', 'superadmin'])
+    .isIn(['student', 'teacher', 'parent', 'director', 'admin', 'superadmin'])
     .withMessage("role student, teacher, parent, admin yoki superadmin bo'lishi kerak"),
 
   query('tarif')
