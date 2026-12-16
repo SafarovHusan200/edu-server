@@ -157,11 +157,11 @@ const lastDays = (days) => Array.from({ length: days }, (_, i) => getTashkentDat
 
 const dayExpr = (field) => ({ $dateToString: { format: '%Y-%m-%d', date: field, timezone: TZ } });
 
-const getOverview = async ({ days = 14, pageDays = 7 } = {}) => {
+// Sahifadagi barcha kartalar bitta davrni ko'rsatadi: grafik, top sahifalar va kirish usullari
+const getOverview = async ({ days = 14 } = {}) => {
   const dates = lastDays(days);
   const since = new Date(Date.now() - (days + 1) * 24 * 60 * 60 * 1000);
   const today = dates[dates.length - 1];
-  const pageDates = dates.slice(-pageDays);
 
   const [loginRows, loginMethods, registrationRows, attemptRows, activeRows, activeRolesToday, pageRows, pageTotalsRows] =
     await Promise.all([
@@ -172,6 +172,8 @@ const getOverview = async ({ days = 14, pageDays = 7 } = {}) => {
       ]),
       UserActivity.aggregate([
         { $match: { type: 'login', createdAt: { $gte: since } } },
+        // `since` bir kun zaxira bilan olinadi — aniq Toshkent kunlari bo'yicha qirqamiz
+        { $match: { $expr: { $in: [dayExpr('$createdAt'), dates] } } },
         { $group: { _id: { $ifNull: ['$meta.method', 'password'] }, count: { $sum: 1 } } },
         { $sort: { count: -1 } },
       ]),
@@ -193,7 +195,7 @@ const getOverview = async ({ days = 14, pageDays = 7 } = {}) => {
         { $sort: { count: -1 } },
       ]),
       PageView.aggregate([
-        { $match: { date: { $in: pageDates } } },
+        { $match: { date: { $in: dates } } },
         { $group: { _id: { path: '$path', role: '$role' }, views: { $sum: '$count' } } },
         { $group: { _id: '$_id.path', views: { $sum: '$views' }, roles: { $push: { role: '$_id.role', views: '$views' } } } },
         { $sort: { views: -1 } },
@@ -226,7 +228,7 @@ const getOverview = async ({ days = 14, pageDays = 7 } = {}) => {
     loginMethods: loginMethods.map((m) => ({ method: m._id, count: m.count })),
     activeByRoleToday: activeRolesToday.map((r) => ({ role: r._id, count: r.count })),
     topPages: {
-      days: pageDays,
+      days,
       items: pageRows.map((p) => ({
         path: p._id,
         views: p.views,

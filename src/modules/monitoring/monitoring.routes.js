@@ -77,7 +77,7 @@ router.get(
  *     description: >
  *       Ruxsat: superadmin. series — oxirgi `days` (7–30, default 14) Toshkent kuni bo'yicha:
  *       logins, uniqueLogins, activeUsers (sahifa ochgan login qilgan userlar), registrations,
- *       quizAttempts, pageViews. topPages — oxirgi 7 kunda eng ko'p ochilgan 15 ta sahifa.
+ *       quizAttempts, pageViews. topPages va loginMethods ham shu `days` davri uchun.
  *     parameters:
  *       - { name: days, in: query, schema: { type: integer, minimum: 7, maximum: 30, default: 14 } }
  *     responses:

@@ -126,4 +126,27 @@ describe('GET /monitoring/overview', () => {
       roles: [{ role: 'student', views: 2 }],
     });
   });
+
+  test('top sahifalar va kirish usullari tanlangan davrga mos keladi', async () => {
+    const { token } = await createUser({ role: 'superadmin' });
+    const { user: student } = await createUser();
+    const tenDaysAgo = getTashkentDateString(-10);
+
+    await PageView.create({ date: tenDaysAgo, path: '/old-page', role: 'student', count: 5 });
+    const [old] = await UserActivity.create([{ user: student._id, type: 'login', meta: { method: 'telegram_qr' } }]);
+    await UserActivity.collection.updateOne(
+      { _id: old._id },
+      { $set: { createdAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) } }
+    );
+
+    const week = (await request(app).get('/api/v1/monitoring/overview?days=7').set(auth(token))).body.data.overview;
+    expect(week.topPages.days).toBe(7);
+    expect(week.topPages.items.map((p) => p.path)).not.toContain('/old-page');
+    expect(week.loginMethods).toEqual([]);
+
+    const month = (await request(app).get('/api/v1/monitoring/overview?days=30').set(auth(token))).body.data.overview;
+    expect(month.topPages.days).toBe(30);
+    expect(month.topPages.items.map((p) => p.path)).toContain('/old-page');
+    expect(month.loginMethods).toEqual([{ method: 'telegram_qr', count: 1 }]);
+  });
 });
