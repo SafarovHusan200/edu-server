@@ -12,6 +12,7 @@ const Quiz = require('../quizzes/quiz.model');
 const QuizAttempt = require('../quiz-attempts/quizAttempt.model');
 const enrollmentService = require('../enrollment/enrollment.service');
 const ApiError = require('../../utils/ApiError');
+const { escapeRegex } = require('../../utils/escapeRegex');
 const { getPagination, buildMeta } = require('../../utils/paginate');
 const { countLessonsByCourse, countStudentsByCourse } = require('../../utils/lessonsCount');
 const { signLessonMedia } = require('../../utils/mediaSigning');
@@ -94,7 +95,7 @@ const getCourses = async ({
 
   if (category) filter.category = category;
   if (teacher) filter.teacher = teacher;
-  if (search) filter.title = { $regex: search, $options: 'i' };
+  if (search) filter.title = { $regex: escapeRegex(search), $options: 'i' };
   if (isFree !== undefined) {
     const free = isFree === 'true' || isFree === true;
     filter.price = free ? 0 : { $gt: 0 };

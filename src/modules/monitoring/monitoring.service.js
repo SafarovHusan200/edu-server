@@ -20,6 +20,10 @@ const UPLOADS_DIR = path.join(__dirname, '..', '..', '..', 'uploads');
 // ─────────────── Sahifa ko'rishlari ───────────────
 
 const MAX_PATH_LENGTH = 200;
+const MAX_SEGMENTS = 8;
+// Endpoint ochiq — har xil yo'l yuborib bazani to'ldirib bo'lmasligi uchun kunlik chegara.
+// Haqiqiy sahifalar soni bundan ancha kam; chegaraga yetgach yangi yo'llar tashlab yuboriladi.
+const MAX_DAILY_PATHS = 500;
 const ID_SEGMENT = [
   /^[0-9a-f]{24}$/i, // Mongo ObjectId
   /^\d+$/, // PIN, invoice raqami
@@ -36,6 +40,7 @@ const normalizePath = (raw) => {
     .split('/')
     .filter(Boolean)
     .map((seg) => (ID_SEGMENT.some((re) => re.test(seg)) ? ':id' : seg.toLowerCase()));
+  if (segments.length > MAX_SEGMENTS) return null;
   return `/${segments.join('/')}`;
 };
 
@@ -46,7 +51,15 @@ const recordPageView = async (user, rawPath) => {
   const date = getTashkentDateString();
   const role = user?.role ?? 'guest';
 
-  await PageView.updateOne({ date, path: normalized, role }, { $inc: { count: 1 } }, { upsert: true });
+  const key = { date, path: normalized, role };
+  const { matchedCount } = await PageView.updateOne(key, { $inc: { count: 1 } });
+  if (matchedCount === 0) {
+    // Yangi yo'l — kunlik chegaradan oshmagan bo'lsagina yaratiladi
+    const pathsToday = (await PageView.distinct('path', { date })).length;
+    if (pathsToday < MAX_DAILY_PATHS) {
+      await PageView.updateOne(key, { $inc: { count: 1 } }, { upsert: true });
+    }
+  }
   if (user) {
     await DailyActive.updateOne(
       { date, user: user._id },
@@ -223,4 +236,4 @@ const getOverview = async ({ days = 14, pageDays = 7 } = {}) => {
   };
 };
 
-module.exports = { normalizePath, recordPageView, getServerHealth, getOverview };
+module.exports = { normalizePath, recordPageView, getServerHealth, getOverview, MAX_DAILY_PATHS };

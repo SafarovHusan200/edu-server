@@ -459,8 +459,8 @@ const searchTeachers = async (requesterId, search) => {
   const filter = { role: 'teacher', _id: { $ne: requesterId } };
   if (search) {
     filter.$or = [
-      { name: { $regex: search, $options: 'i' } },
-      { phone: { $regex: search, $options: 'i' } },
+      { name: { $regex: escapeRegex(search), $options: 'i' } },
+      { phone: { $regex: escapeRegex(search), $options: 'i' } },
     ];
   }
 

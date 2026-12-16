@@ -2,7 +2,7 @@ const request = require('supertest');
 const app = require('../src/app');
 const Enrollment = require('../src/modules/enrollment/enrollment.model');
 const Quiz = require('../src/modules/quizzes/quiz.model');
-const { createUser, createCategory } = require('./helpers');
+const { createUser, createCategory, createCourse } = require('./helpers');
 
 describe('Courses', () => {
   test('teacher kurs yaratishi mumkin, student esa mumkin emas', async () => {
@@ -48,6 +48,20 @@ describe('Courses', () => {
 
     const listRes2 = await request(app).get('/api/v1/courses');
     expect(listRes2.body.data.courses.find((c) => c._id === courseId)).toBeDefined();
+  });
+
+  test("qidiruvdagi regex belgilari oddiy matn sifatida izlanadi (500 xato yo'q)", async () => {
+    const { user: teacher } = await createUser({ role: 'teacher' });
+    const category = await createCategory();
+    await createCourse({ teacherId: teacher._id, categoryId: category._id, title: 'C++ (asoslar)' });
+    await createCourse({ teacherId: teacher._id, categoryId: category._id, title: 'Python' });
+
+    const broken = await request(app).get('/api/v1/courses').query({ search: '(' });
+    expect(broken.status).toBe(200);
+
+    const res = await request(app).get('/api/v1/courses').query({ search: 'C++ (' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.courses.map((c) => c.title)).toEqual(['C++ (asoslar)']);
   });
 
   test('boshqa teacher kursni tahrirlay olmaydi', async () => {

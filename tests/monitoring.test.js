@@ -5,7 +5,7 @@ const app = require('../src/app');
 const UserActivity = require('../src/modules/user-activity/userActivity.model');
 const PageView = require('../src/modules/monitoring/pageView.model');
 const runtimeMetrics = require('../src/modules/monitoring/runtimeMetrics');
-const { normalizePath } = require('../src/modules/monitoring/monitoring.service');
+const { normalizePath, MAX_DAILY_PATHS } = require('../src/modules/monitoring/monitoring.service');
 const { getTashkentDateString } = require('../src/utils/tashkentDate');
 const { createUser } = require('./helpers');
 
@@ -30,6 +30,7 @@ describe('normalizePath', () => {
     expect(normalizePath('courses')).toBeNull();
     expect(normalizePath(`/${'a'.repeat(250)}`)).toBeNull();
     expect(normalizePath(42)).toBeNull();
+    expect(normalizePath('/a/b/c/d/e/f/g/h/i')).toBeNull();
   });
 });
 
@@ -45,6 +46,19 @@ describe('POST /monitoring/pageview', () => {
     const byRole = Object.fromEntries(rows.map((r) => [r.role, r.count]));
     expect(byRole).toEqual({ guest: 2, student: 1 });
     expect(rows[0].date).toBe(getTashkentDateString());
+  });
+
+  test("kunlik yo'llar chegarasidan keyin yangi yo'l saqlanmaydi, mavjudi sanalaveradi", async () => {
+    const date = getTashkentDateString();
+    await PageView.insertMany(
+      Array.from({ length: MAX_DAILY_PATHS }, (_, i) => ({ date, path: `/p${i}`, role: 'guest', count: 1 }))
+    );
+
+    expect((await pageview('/yangi-sahifa')).status).toBe(204);
+    expect(await PageView.exists({ path: '/yangi-sahifa' })).toBeNull();
+
+    await pageview('/p0');
+    expect((await PageView.findOne({ path: '/p0' })).count).toBe(2);
   });
 
   test("noto'g'ri path 400", async () => {
