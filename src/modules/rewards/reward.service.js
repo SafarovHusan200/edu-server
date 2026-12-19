@@ -10,6 +10,7 @@ const ApiError = require('../../utils/ApiError');
 const { getPagination, buildMeta } = require('../../utils/paginate');
 const { frontendLinks } = require('../../config/frontendLinks');
 const { renderTablePdf } = require('../../utils/pdfTable');
+const { thumbLoader } = require('../../utils/pdfThumb');
 
 // Qidiruv matnidagi regex maxsus belgilarini ekranlaydi ("(", "*" va h.k. xato bermasligi uchun)
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -356,23 +357,27 @@ const exportTitle = (status) => {
 const gradeLabel = (student) =>
   student?.grade?.number ? `${student.grade.number}-${student.grade.letter ?? ''}` : '';
 
-// Bir xil sovg'alarni birlashtiradi: "Znachok × 3". Bir nechta holat tanlangan bo'lsa
-// (Tarix), har bir qatorga holati qo'shiladi.
-const rewardLines = (items, withStatus) => {
+// Bir xil sovg'alarni birlashtiradi: "Znachok × 3", yonida sovg'a rasmi. Bir nechta holat
+// tanlangan bo'lsa (Tarix), har bir qatorga holati qo'shiladi.
+const rewardItems = async (items, withStatus, thumb) => {
   const counts = new Map();
   for (const r of items) {
     const title = r.reward?.title ?? '—';
-    const key = withStatus ? `${title}\u0000${r.status}` : title;
-    const entry = counts.get(key) ?? { title, status: r.status, n: 0 };
+    const id = String(r.reward?._id ?? title);
+    const key = withStatus ? `${id}\u0000${r.status}` : id;
+    const entry = counts.get(key) ?? { title, image: r.reward?.image, status: r.status, n: 0 };
     entry.n += 1;
     counts.set(key, entry);
   }
-  return [...counts.values()]
-    .map((e) => {
+  return Promise.all(
+    [...counts.values()].map(async (e) => {
       const base = e.n > 1 ? `${e.title} × ${e.n}` : e.title;
-      return withStatus ? `${base} (${REDEMPTION_STATUS_LABELS[e.status]?.toLowerCase() ?? e.status})` : base;
+      const text = withStatus
+        ? `${base} (${REDEMPTION_STATUS_LABELS[e.status]?.toLowerCase() ?? e.status})`
+        : base;
+      return { text, image: await thumb(e.image) };
     })
-    .join('\n');
+  );
 };
 
 // GET /rewards/redemptions/export — admin: filtrdagi so'rovlar PDF ko'rinishida.
@@ -381,7 +386,7 @@ const rewardLines = (items, withStatus) => {
 const exportRedemptionsPdf = async ({ status, search }) => {
   const filter = await buildRedemptionFilter({ status, search });
   const redemptions = await RewardRedemption.find(filter)
-    .populate('reward', 'title')
+    .populate('reward', 'title image')
     .populate('student', 'name phone grade')
     .sort({ createdAt: -1 })
     .limit(EXPORT_MAX_ROWS)
@@ -418,12 +423,14 @@ const exportRedemptionsPdf = async ({ status, search }) => {
     .filter(Boolean)
     .join(' · ');
 
+  const thumb = thumbLoader();
+  const rewardsByGroup = await Promise.all(sorted.map((g) => rewardItems(g.items, multiStatus, thumb)));
   const rows = sorted.map((g, i) => ({
     no: i + 1,
     student: g.student?.name ?? '—',
     grade: gradeLabel(g.student),
     phone: g.student?.phone ?? '',
-    rewards: rewardLines(g.items, multiStatus),
+    rewards: rewardsByGroup[i],
     count: g.items.length,
     diamonds: formatNumber(g.items.reduce((s, r) => s + (r.diamondsSpent ?? 0), 0)),
     mark: '',
@@ -434,7 +441,7 @@ const exportRedemptionsPdf = async ({ status, search }) => {
     { key: 'student', label: "O'quvchi", width: 16 },
     { key: 'grade', label: 'Sinf', width: 4 },
     { key: 'phone', label: 'Telefon', width: 9 },
-    { key: 'rewards', label: "Sovg'alar", width: 26 },
+    { key: 'rewards', label: "Sovg'alar", width: 26, type: 'items' },
     { key: 'count', label: 'Soni', width: 4, align: 'right' },
     { key: 'diamonds', label: 'Olmos', width: 6, align: 'right' },
   ];

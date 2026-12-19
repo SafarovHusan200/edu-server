@@ -22,6 +22,10 @@ const FONT_SIZE = 8.5;
 const PAD_X = 5;
 const PAD_Y = 4;
 const MARGIN = 36;
+// `type: 'items'` ustuni: katakda rasm (kichik kvadrat) va yonida matndan iborat qatorlar
+const THUMB = 26;
+const THUMB_GAP = 6;
+const ITEM_GAP = 4;
 const A4 = { portrait: 595.28, landscape: 841.89 }; // sahifa kengligi (pt)
 
 // Jadval uchun mavjud kenglik (pt) — ustunlarni oldindan hisoblash uchun
@@ -44,6 +48,7 @@ const textWidth = (text, { bold = false, size = FONT_SIZE } = {}) => {
  * @param {string} [opts.subtitle]
  * @param {{ key: string, label: string, width: number, align?: 'left'|'right'|'center' }[]} [opts.columns]
  *   width — nisbiy og'irlik, sahifa kengligiga moslab taqsimlanadi
+ *   `type: 'items'` — katak qiymati `{ text, image?: Buffer }[]`: har biri rasm (JPEG/PNG) va yonida matn
  * @param {Record<string, unknown>[]} [opts.rows]
  *   qatorda ixtiyoriy `$style: { bold, fill }` va `$colors: { [key]: '#rrggbb' }` (katak matni rangi)
  * @param {{ heading?: string, note?: string, columns: object[], rows: object[] }[]} [opts.sections]
@@ -69,6 +74,7 @@ const renderTablePdf = ({ title, subtitle, columns, rows, sections, layout = 'la
 
     const cellText = (row, col) => {
       const v = row[col.key];
+      if (col.type === 'items') return '';
       return v === null || v === undefined || v === '' ? '' : String(v);
     };
 
@@ -77,26 +83,65 @@ const renderTablePdf = ({ title, subtitle, columns, rows, sections, layout = 'la
       const totalWeight = cols.reduce((s, c) => s + c.width, 0);
       const widths = cols.map((c) => (c.width / totalWeight) * tableWidth);
 
-      const rowHeight = (texts, font) => {
+      const itemTextWidth = (i) => widths[i] - PAD_X * 2 - THUMB - THUMB_GAP;
+      const itemHeight = (item, i) =>
+        Math.max(THUMB, doc.heightOfString(item.text || ' ', { width: itemTextWidth(i) }));
+      const itemsHeight = (items, i) =>
+        items.reduce((s, item, k) => s + itemHeight(item, i) + (k ? ITEM_GAP : 0), 0);
+
+      const rowHeight = (texts, font, row) => {
         doc.font(font).fontSize(FONT_SIZE);
         const h = Math.max(
-          ...texts.map((t, i) => doc.heightOfString(t || ' ', { width: widths[i] - PAD_X * 2 }))
+          ...texts.map((t, i) =>
+            row && cols[i].type === 'items'
+              ? itemsHeight(row[cols[i].key] ?? [], i)
+              : doc.heightOfString(t || ' ', { width: widths[i] - PAD_X * 2 })
+          )
         );
         return h + PAD_Y * 2;
       };
 
-      const drawRow = (texts, y, { font, color, fill, colors }) => {
-        const h = rowHeight(texts, font);
+      // Rasmli qatorlar: rasm bo'lmasa yoki o'qib bo'lmasa — kulrang kvadrat
+      const drawItems = (items, i, x, y) => {
+        let top = y;
+        for (const item of items) {
+          const h = itemHeight(item, i);
+          const thumbY = top + (h - THUMB) / 2;
+          let drawn = false;
+          if (item.image) {
+            try {
+              doc.image(item.image, x, thumbY, { fit: [THUMB, THUMB], align: 'center', valign: 'center' });
+              drawn = true;
+            } catch {
+              drawn = false;
+            }
+          }
+          if (!drawn) doc.roundedRect(x, thumbY, THUMB, THUMB, 3).fill(COLORS.zebra);
+          doc.lineWidth(0.5).roundedRect(x, thumbY, THUMB, THUMB, 3).strokeColor(COLORS.border).stroke();
+          const textH = doc.heightOfString(item.text || ' ', { width: itemTextWidth(i) });
+          doc.fillColor(COLORS.text).text(item.text, x + THUMB + THUMB_GAP, top + (h - textH) / 2, {
+            width: itemTextWidth(i),
+          });
+          top += h + ITEM_GAP;
+        }
+      };
+
+      const drawRow = (texts, y, { font, color, fill, colors, row }) => {
+        const h = rowHeight(texts, font, row);
         if (fill) doc.rect(left, y, tableWidth, h).fill(fill);
         let x = left;
         doc.font(font).fontSize(FONT_SIZE);
         texts.forEach((t, i) => {
-          doc.fillColor(colors?.[cols[i].key] ?? color);
-          doc.text(t, x + PAD_X, y + PAD_Y, {
-            width: widths[i] - PAD_X * 2,
-            align: cols[i].align ?? 'left',
-            lineBreak: true,
-          });
+          if (row && cols[i].type === 'items') {
+            drawItems(row[cols[i].key] ?? [], i, x + PAD_X, y + PAD_Y);
+          } else {
+            doc.fillColor(colors?.[cols[i].key] ?? color);
+            doc.text(t, x + PAD_X, y + PAD_Y, {
+              width: widths[i] - PAD_X * 2,
+              align: cols[i].align ?? 'left',
+              lineBreak: true,
+            });
+          }
           x += widths[i];
         });
         return h;
@@ -109,7 +154,7 @@ const renderTablePdf = ({ title, subtitle, columns, rows, sections, layout = 'la
       tableRows.forEach((row, index) => {
         const texts = cols.map((c) => cellText(row, c));
         const font = row.$style?.bold ? 'bold' : 'regular';
-        const h = rowHeight(texts, font);
+        const h = rowHeight(texts, font, row);
         if (y + h > bottom()) {
           doc.addPage();
           y = drawHeader(doc.page.margins.top);
@@ -119,6 +164,7 @@ const renderTablePdf = ({ title, subtitle, columns, rows, sections, layout = 'la
           color: COLORS.text,
           fill: row.$style?.fill ?? (index % 2 === 1 ? COLORS.zebra : null),
           colors: row.$colors,
+          row,
         });
         doc.moveTo(left, y + h).lineTo(left + tableWidth, y + h).lineWidth(0.5).strokeColor(COLORS.border).stroke();
         y += h;

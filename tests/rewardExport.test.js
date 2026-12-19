@@ -60,3 +60,41 @@ describe('GET /rewards/redemptions/export', () => {
     expect(denied.status).toBe(403);
   });
 });
+
+describe('mukofot rasmi PDF jadvalida', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const sharp = require('sharp');
+  const dir = path.join(__dirname, '..', 'uploads', 'rewards');
+  const file = path.join(dir, `test-export-${process.pid}.webp`);
+
+  afterAll(() => fs.rmSync(file, { force: true }));
+
+  test("sovg'a rasmi (WebP ham) PDF'ga joylanadi, rasmi yo'q sovg'a xato bermaydi", async () => {
+    fs.mkdirSync(dir, { recursive: true });
+    await sharp({ create: { width: 300, height: 200, channels: 3, background: '#ff8800' } }).webp().toFile(file);
+
+    const { token } = await createUser({ role: 'admin' });
+    const { user: student } = await createUser({ name: 'Rasmli Talaba' });
+    const withImage = await Reward.create({
+      title: 'Rasmli',
+      cost: 10,
+      isActive: true,
+      image: `/uploads/rewards/${path.basename(file)}`,
+    });
+    const missing = await Reward.create({ title: 'Yoq', cost: 10, isActive: true, image: '/uploads/rewards/yoq.jpg' });
+    const outside = await Reward.create({ title: 'Tashqi', cost: 10, isActive: true, image: '/uploads/../package.json' });
+    await RewardRedemption.create(
+      [withImage, missing, outside].map((r) => ({ student: student._id, reward: r._id, diamondsSpent: 10 }))
+    );
+
+    const res = await request(app)
+      .get('/api/v1/rewards/redemptions/export?status=pending')
+      .set(auth(token))
+      .buffer(true)
+      .parse(binary);
+    expect(res.status).toBe(200);
+    // Faqat bitta rasm (qolgan ikkitasi — bo'sh kvadrat)
+    expect(res.body.toString('latin1').match(/\/Subtype \/Image/g)).toHaveLength(1);
+  });
+});
