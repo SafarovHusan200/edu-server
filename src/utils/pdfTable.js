@@ -21,6 +21,22 @@ const COLORS = {
 const FONT_SIZE = 8.5;
 const PAD_X = 5;
 const PAD_Y = 4;
+const MARGIN = 36;
+const A4 = { portrait: 595.28, landscape: 841.89 }; // sahifa kengligi (pt)
+
+// Jadval uchun mavjud kenglik (pt) — ustunlarni oldindan hisoblash uchun
+const pageTableWidth = (layout = 'landscape') => A4[layout] - MARGIN * 2;
+
+// Matn kengligini (pt) o'lchash: masalan, ustun sarlavhasidagi eng uzun so'z sig'ishi uchun
+let measurer;
+const textWidth = (text, { bold = false, size = FONT_SIZE } = {}) => {
+  if (!measurer) {
+    measurer = new PDFDocument({ size: 'A4' });
+    measurer.registerFont('regular', FONT_REGULAR);
+    measurer.registerFont('bold', FONT_BOLD);
+  }
+  return measurer.font(bold ? 'bold' : 'regular').fontSize(size).widthOfString(String(text));
+};
 
 /**
  * @param {object} opts
@@ -29,6 +45,7 @@ const PAD_Y = 4;
  * @param {{ key: string, label: string, width: number, align?: 'left'|'right'|'center' }[]} [opts.columns]
  *   width — nisbiy og'irlik, sahifa kengligiga moslab taqsimlanadi
  * @param {Record<string, unknown>[]} [opts.rows]
+ *   qatorda ixtiyoriy `$style: { bold, fill }` va `$colors: { [key]: '#rrggbb' }` (katak matni rangi)
  * @param {{ heading?: string, note?: string, columns: object[], rows: object[] }[]} [opts.sections]
  *   bir nechta jadval (masalan, keng jadval bo'laklari): har biri yangi sahifadan, o'z sarlavhasi bilan.
  *   Berilmasa — columns/rows'dan bitta jadval.
@@ -37,7 +54,7 @@ const PAD_Y = 4;
  */
 const renderTablePdf = ({ title, subtitle, columns, rows, sections, layout = 'landscape' }) =>
   new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', layout, margin: 36, bufferPages: true, info: { Title: title } });
+    const doc = new PDFDocument({ size: 'A4', layout, margin: MARGIN, bufferPages: true, info: { Title: title } });
     const chunks = [];
     doc.on('data', (c) => chunks.push(c));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -68,12 +85,13 @@ const renderTablePdf = ({ title, subtitle, columns, rows, sections, layout = 'la
         return h + PAD_Y * 2;
       };
 
-      const drawRow = (texts, y, { font, color, fill }) => {
+      const drawRow = (texts, y, { font, color, fill, colors }) => {
         const h = rowHeight(texts, font);
         if (fill) doc.rect(left, y, tableWidth, h).fill(fill);
         let x = left;
-        doc.font(font).fontSize(FONT_SIZE).fillColor(color);
+        doc.font(font).fontSize(FONT_SIZE);
         texts.forEach((t, i) => {
+          doc.fillColor(colors?.[cols[i].key] ?? color);
           doc.text(t, x + PAD_X, y + PAD_Y, {
             width: widths[i] - PAD_X * 2,
             align: cols[i].align ?? 'left',
@@ -90,12 +108,18 @@ const renderTablePdf = ({ title, subtitle, columns, rows, sections, layout = 'la
       let y = drawHeader(startY);
       tableRows.forEach((row, index) => {
         const texts = cols.map((c) => cellText(row, c));
-        const h = rowHeight(texts, 'regular');
+        const font = row.$style?.bold ? 'bold' : 'regular';
+        const h = rowHeight(texts, font);
         if (y + h > bottom()) {
           doc.addPage();
           y = drawHeader(doc.page.margins.top);
         }
-        drawRow(texts, y, { font: 'regular', color: COLORS.text, fill: index % 2 === 1 ? COLORS.zebra : null });
+        drawRow(texts, y, {
+          font,
+          color: COLORS.text,
+          fill: row.$style?.fill ?? (index % 2 === 1 ? COLORS.zebra : null),
+          colors: row.$colors,
+        });
         doc.moveTo(left, y + h).lineTo(left + tableWidth, y + h).lineWidth(0.5).strokeColor(COLORS.border).stroke();
         y += h;
       });
@@ -145,4 +169,4 @@ const renderTablePdf = ({ title, subtitle, columns, rows, sections, layout = 'la
     doc.end();
   });
 
-module.exports = { renderTablePdf };
+module.exports = { renderTablePdf, textWidth, pageTableWidth };

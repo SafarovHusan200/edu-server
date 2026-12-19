@@ -53,6 +53,9 @@ const toText = (value, col) => {
   }
 };
 
+// `pdfText(value, row)` — PDF'dagi matnni o'zi beradi; `color(value, row)` — katak matni rangi
+// (PDF va Excel); `numFmt` — Excel formati; `pdfWidth` — PDF'dagi nisbiy kenglik (width o'rniga).
+// Qatordagi `$style: { bold, fill }` — butun qator uslubi (masalan, jami qatori).
 // `pdf: false` / `xlsx: false` — ustun faqat bitta formatda (masalan, telefon faqat Excel'da).
 // `pdfLabel` — tor PDF ustuni uchun qisqa sarlavha.
 // `pdfSections` — keng jadvalni PDF'da bir nechta jadvalga bo'lish: har biri o'z ustunlari (keys)
@@ -63,9 +66,17 @@ const renderPdf = ({ title, subtitle, pdfSections, columns: allColumns, rows, la
     .map((c) => ({
       ...c,
       label: c.pdfLabel ?? c.label,
+      width: c.pdfWidth ?? c.width,
       align: c.align ?? (c.type === 'int' || c.type === 'percent' ? 'right' : 'left'),
     }));
-  const textRows = rows.map((row) => Object.fromEntries(columns.map((c) => [c.key, toText(row[c.key], c)])));
+  const textRows = rows.map((row) => {
+    const out = Object.fromEntries(
+      columns.map((c) => [c.key, c.pdfText ? c.pdfText(row[c.key], row) : toText(row[c.key], c)])
+    );
+    out.$style = row.$style;
+    out.$colors = cellColors(columns, row);
+    return out;
+  });
   const byKey = new Map(columns.map((c) => [c.key, c]));
   return renderTablePdf({
     title,
@@ -80,6 +91,17 @@ const renderPdf = ({ title, subtitle, pdfSections, columns: allColumns, rows, la
     })),
   });
 };
+
+const cellColors = (columns, row) => {
+  const colors = {};
+  for (const c of columns) {
+    const color = c.color?.(row[c.key], row);
+    if (color) colors[c.key] = color;
+  }
+  return colors;
+};
+
+const argb = (hex) => `FF${hex.replace('#', '').toUpperCase()}`;
 
 const renderXlsx = async ({ title, subtitle, columns: allColumns, rows, sheetName = 'Hisobot' }) => {
   const columns = allColumns.filter((c) => c.xlsx !== false);
@@ -101,7 +123,7 @@ const renderXlsx = async ({ title, subtitle, columns: allColumns, rows, sheetNam
   const headerRow = header.number;
 
   for (const row of rows) {
-    sheet.addRow(
+    const added = sheet.addRow(
       columns.map((c) => {
         const v = row[c.key];
         if (isEmpty(v)) return null;
@@ -119,6 +141,17 @@ const renderXlsx = async ({ title, subtitle, columns: allColumns, rows, sheetNam
         }
       })
     );
+    const colors = cellColors(columns, row);
+    columns.forEach((c, i) => {
+      const cell = added.getCell(i + 1);
+      if (row.$style?.bold || colors[c.key]) {
+        cell.font = {
+          ...(row.$style?.bold ? { bold: true } : {}),
+          ...(colors[c.key] ? { color: { argb: argb(colors[c.key]) } } : {}),
+        };
+      }
+      if (row.$style?.fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: argb(row.$style.fill) } };
+    });
   }
 
   columns.forEach((c, i) => {
@@ -126,6 +159,7 @@ const renderXlsx = async ({ title, subtitle, columns: allColumns, rows, sheetNam
     column.width = Math.min(Math.max(c.label.length + 2, (c.width ?? 6) * 2, 8), 45);
     if (c.type === 'percent') column.numFmt = '0.0%';
     if (c.type === 'int') column.numFmt = '#,##0';
+    if (c.numFmt) column.numFmt = c.numFmt;
     if (c.align === 'right' || c.type === 'int' || c.type === 'percent') {
       column.alignment = { horizontal: 'right' };
     }

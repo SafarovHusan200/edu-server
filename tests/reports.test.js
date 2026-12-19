@@ -223,13 +223,13 @@ describe('GET /reports', () => {
     const values = [];
     sheet.eachRow((row) => values.push(row.values.slice(1)));
     const header = values.find((r) => r[1] === "O'quvchi");
-    expect(header).toEqual(['#', "O'quvchi", 'Telefon', 'Matematika', 'Testlar', "O'rtacha"]);
+    expect(header).toEqual(['#', "O'quvchi", 'Telefon', 'Matematika', 'Testlar', 'Umumiy ball']);
 
     const rowOf = (name) => values.find((r) => r[1] === name);
     expect(rowOf(ali.name).slice(3)).toEqual([0.9, 1, 0.9]);
     expect(rowOf(vali.name).slice(3)).toEqual([0.4, 1, 0.4]);
     // Sinf o'rtachasi — eng yaxshi natijalar o'rtachasi: (90 + 40) / 2
-    expect(rowOf("Sinf o'rtachasi")[3]).toBeCloseTo(0.65);
+    expect(rowOf("Test bo'yicha o'rtacha")[3]).toBeCloseTo(0.65);
 
     // Sahifa uchun JSON — o'sha ma'lumot
     const json = await request(app)
@@ -315,7 +315,7 @@ describe('GET /reports', () => {
       'Nazorat 1',
       'Nazorat 3',
       'Testlar',
-      "O'rtacha",
+      'Umumiy ball',
     ]);
     // Ali: 50 va 52 — o'rtacha 51
     expect(rows.find((r) => r[1] === ali.name).slice(3)).toEqual([0.5, 0.52, 2, 0.51]);

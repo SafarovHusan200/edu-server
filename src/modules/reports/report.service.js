@@ -23,6 +23,7 @@ const { escapeRegex } = require('../../utils/escapeRegex');
 const { getPagination, buildMeta } = require('../../utils/paginate');
 const { getTashkentDateString } = require('../../utils/tashkentDate');
 const { renderTable, fmtDateTime, fmtDate, fmtPercent, fmtNum } = require('../../utils/tableExport');
+const { textWidth, pageTableWidth } = require('../../utils/pdfTable');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DONE_STATUSES = ['submitted', 'reviewed'];
@@ -573,10 +574,8 @@ const exportStudents = async ({ search, gradeNumber, gradeLetter, days, format }
   );
 };
 
-// Jurnaldagi testlar chegarasi (eng oxirgilari qoladi). PDF'da bir sahifaga 12 tagacha test ustuni
-// sig'adi — ko'prog'i bir nechta jadvalga bo'linadi, har birida o'quvchilar ismi takrorlanadi.
+// Jurnaldagi testlar chegarasi (eng oxirgilari qoladi)
 const JOURNAL_MAX_QUIZZES = 100;
-const JOURNAL_PDF_CHUNK = 12;
 
 // Sinf test jurnali: qatorlar — o'quvchilar, ustunlar — davr ichida topshirilgan testlar,
 // katakda o'quvchining shu testdagi eng yaxshi natijasi. Oxirgi qator — sinf o'rtachasi.
@@ -664,6 +663,19 @@ const getClassJournal = async ({ gradeNumber, gradeLetter, days }) => {
   };
 };
 
+// Jurnal PDF'i: ustunlar kengligi (pt). Test ustuni sarlavhadagi eng uzun so'z sig'adigan kenglikda,
+// sahifaga sig'maganlari keyingi jadvalga (sahifaga) o'tadi — har birida o'quvchilar ismi takrorlanadi.
+const JOURNAL_PDF = { no: 24, name: 150, grade: 40, taken: 46, avg: 62, minTest: 44, maxTest: 110 };
+const SCORE_COLORS = { good: '#15803d', weak: '#dc2626', empty: '#9ca3af' };
+
+// Sahifadagi jadval bilan bir xil: 80+ — yashil, 60 dan past — qizil
+const scoreColor = (value, row) => {
+  if (row.$style) return null;
+  if (value === null || value === undefined) return SCORE_COLORS.empty;
+  if (value >= 80) return SCORE_COLORS.good;
+  return value < 60 ? SCORE_COLORS.weak : null;
+};
+
 const exportClassJournal = async ({ gradeNumber, gradeLetter, days, format, quizIds: only }) => {
   const { p, users, rows, quizIds, allQuizIds, quizTitle } = await buildClassJournal({
     gradeNumber,
@@ -673,52 +685,98 @@ const exportClassJournal = async ({ gradeNumber, gradeLetter, days, format, quiz
   });
   const hidden = allQuizIds.length - quizIds.length;
 
-  // PDF: testlar teng bo'laklarga (har birida 12 tagacha), "Testlar" va "O'rtacha" — oxirgisida
+  // O'quvchilar umumiy ball bo'yicha (sahifadagidek), oxirida — test bo'yicha o'rtacha
+  const students = rows
+    .slice(0, users.length)
+    .sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1) || String(a.name).localeCompare(String(b.name)));
+  students.forEach((r, i) => {
+    r.no = i + 1;
+  });
+  const tableRows = [...students];
+  if (users.length) {
+    tableRows.push({ ...rows[users.length], name: "Test bo'yicha o'rtacha", $style: { bold: true, fill: '#e5e7eb' } });
+  }
+
+  // PDF: test ustunlarini sahifa kengligiga qarab jadvallarga bo'lish
   const fixedKeys = ['no', 'name', ...(gradeLetter ? [] : ['grade'])];
-  const chunkCount = Math.max(1, Math.ceil(quizIds.length / JOURNAL_PDF_CHUNK));
-  const chunkSize = Math.ceil(quizIds.length / chunkCount) || 1;
-  const pdfSections = Array.from({ length: chunkCount }, (_, k) => {
-    const from = k * chunkSize;
-    const part = quizIds.slice(from, from + chunkSize);
-    const last = k === chunkCount - 1;
-    const names = part.map((q, i) => `${from + i + 1} — ${quizTitle(q)}`).join('; ');
-    return {
-      heading: chunkCount > 1 ? `${from + 1}–${from + part.length}-testlar (${k + 1} / ${chunkCount})` : undefined,
-      note: part.length ? `Testlar: ${names}` : undefined,
+  const fixedWidth = [...fixedKeys, 'taken', 'avg'].reduce((s, k) => s + JOURNAL_PDF[k], 0);
+  const room = pageTableWidth() - fixedWidth;
+  const testWidth = new Map(
+    quizIds.map((q) => {
+      const longest = Math.max(...quizTitle(q).split(/\s+/).map((w) => textWidth(w, { bold: true })));
+      return [q, Math.min(Math.max(Math.ceil(longest) + 14, JOURNAL_PDF.minTest), JOURNAL_PDF.maxTest)];
+    })
+  );
+  // Eng kam jadval soni, testlar ular orasida teng (oxirgi sahifada 1–2 ta ustun qolib ketmasin)
+  const fits = (part) => part.reduce((s, q) => s + testWidth.get(q), 0) <= room;
+  const split = (count) => {
+    const size = Math.ceil(quizIds.length / count);
+    return Array.from({ length: Math.ceil(quizIds.length / size) || 1 }, (_, k) =>
+      quizIds.slice(k * size, (k + 1) * size)
+    );
+  };
+  let chunks = split(1);
+  for (let count = 1; count <= quizIds.length; count++) {
+    chunks = split(count);
+    if (chunks.every(fits)) break;
+  }
+
+  let from = 0;
+  const pdfSections = chunks.map((part, k) => {
+    const last = k === chunks.length - 1;
+    const section = {
+      heading:
+        chunks.length > 1 ? `${from + 1}–${from + part.length}-testlar (${k + 1} / ${chunks.length})` : undefined,
       keys: [...fixedKeys, ...part.map((q) => `q${q}`), ...(last ? ['taken', 'avg'] : [])],
     };
+    from += part.length;
+    return section;
   });
+
+  const rounded = (v) => (v === null || v === undefined ? '—' : String(Math.round(v)));
+  const roundedPercent = (v) => (v === null || v === undefined ? '—' : `${Math.round(v)}%`);
 
   return renderTable(
     {
-      title: `Test jurnali — ${classScope({ gradeNumber, gradeLetter })}`,
+      title: `Test natijalari — ${classScope({ gradeNumber, gradeLetter })}`,
       subtitle: [
         `${fmtNum(users.length)} o'quvchi`,
         `${fmtNum(allQuizIds.length)} ta test`,
-        hidden > 0 ? `jadvalda oxirgi ${quizIds.length} tasi (o'rtacha barchasidan)` : null,
-        format !== 'xlsx' && chunkCount > 1 ? `${chunkCount} ta jadvalga bo'lingan` : null,
-        "katakda — eng yaxshi natija, bo'sh — topshirmagan",
+        hidden > 0 ? `jadvalda oxirgi ${quizIds.length} tasi (umumiy ball barchasidan)` : null,
+        "katakda — eng yaxshi natija (%), «—» — topshirmagan; umumiy ball — topshirgan testlari o'rtachasi",
         periodText(p.days),
       ],
-      sheetName: 'Test jurnali',
+      sheetName: 'Test natijalari',
       columns: [
-        { key: 'no', label: '#', width: 3, type: 'int' },
-        { key: 'name', label: "O'quvchi", width: 14 },
+        { key: 'no', label: '#', width: 3, pdfWidth: JOURNAL_PDF.no, type: 'int' },
+        { key: 'name', label: "O'quvchi", width: 14, pdfWidth: JOURNAL_PDF.name },
         { key: 'phone', label: 'Telefon', width: 8, pdf: false },
-        ...(gradeLetter ? [] : [{ key: 'grade', label: 'Sinf', width: 4 }]),
-        ...quizIds.map((q, i) => ({
+        ...(gradeLetter ? [] : [{ key: 'grade', label: 'Sinf', width: 4, pdfWidth: JOURNAL_PDF.grade }]),
+        ...quizIds.map((q) => ({
           key: `q${q}`,
           label: quizTitle(q),
-          pdfLabel: `${i + 1}-test`,
-          width: 6,
+          width: 8,
+          pdfWidth: testWidth.get(q),
           type: 'percent',
-          empty: '',
+          numFmt: '0%',
+          // Katakda — ball, jami qatorida — foiz (sahifadagidek)
+          pdfText: (v, row) => (row.$style ? roundedPercent(v) : rounded(v)),
+          color: scoreColor,
         })),
-        { key: 'taken', label: 'Testlar', width: 6, type: 'int' },
-        { key: 'avg', label: "O'rtacha", width: 7, type: 'percent' },
+        { key: 'taken', label: 'Testlar', width: 6, pdfWidth: JOURNAL_PDF.taken, type: 'int' },
+        {
+          key: 'avg',
+          label: 'Umumiy ball',
+          width: 7,
+          pdfWidth: JOURNAL_PDF.avg,
+          type: 'percent',
+          numFmt: '0%',
+          pdfText: roundedPercent,
+          color: scoreColor,
+        },
       ],
       pdfSections,
-      rows,
+      rows: tableRows,
     },
     format
   );
