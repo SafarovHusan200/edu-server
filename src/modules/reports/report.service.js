@@ -139,11 +139,14 @@ const studentRow = (user, m) => ({
 const STUDENT_SELECT = 'name phone grade diamonds lastLogin isBlocked';
 const STUDENT_SORT = { 'grade.number': 1, 'grade.letter': 1, name: 1 };
 
+// Hisobotlarda faqat amaldagi o'quvchilar: admin tasdiqlagan va bloklanmagan
+const ACTIVE_STUDENT = { role: 'student', isVerified: true, isBlocked: { $ne: true } };
+
 // GET /reports/students
 const listStudents = async ({ page, limit, search, gradeNumber, gradeLetter, days }) => {
   const p = period(days);
   const { skip, limit: pageLimit, page: currentPage } = getPagination({ page, limit });
-  const filter = { role: 'student', ...gradeFilter({ gradeNumber, gradeLetter }), ...searchFilter(search) };
+  const filter = { ...ACTIVE_STUDENT, ...gradeFilter({ gradeNumber, gradeLetter }), ...searchFilter(search) };
 
   const [users, total] = await Promise.all([
     User.find(filter).select(STUDENT_SELECT).sort(STUDENT_SORT).skip(skip).limit(pageLimit).lean(),
@@ -206,7 +209,7 @@ const getStudentReport = async (studentId, { days }) => {
 // GET /reports/overview — umumiy raqamlar va har bir sinf bo'yicha o'rtacha ko'rsatkichlar
 const getOverview = async ({ days }) => {
   const p = period(days);
-  const students = await User.find({ role: 'student' }).select('grade isBlocked').lean();
+  const students = await User.find(ACTIVE_STUDENT).select('grade').lean();
   const metrics = await studentMetrics(students.map((s) => s._id), p);
 
   const classes = new Map();
@@ -534,7 +537,7 @@ const exportOverview = async ({ days, format }) => {
 // O'quvchilar ro'yxati: bitta sinf, parallel yoki butun maktab (sinflar tartibida)
 const exportStudents = async ({ search, gradeNumber, gradeLetter, days, format }) => {
   const p = period(days);
-  const filter = { role: 'student', ...gradeFilter({ gradeNumber, gradeLetter }), ...searchFilter(search) };
+  const filter = { ...ACTIVE_STUDENT, ...gradeFilter({ gradeNumber, gradeLetter }), ...searchFilter(search) };
   const users = await User.find(filter).select(STUDENT_SELECT).sort(STUDENT_SORT).limit(EXPORT_MAX).lean();
   const metrics = await studentMetrics(users.map((u) => u._id), p);
 
@@ -581,7 +584,7 @@ const JOURNAL_MAX_QUIZZES = 100;
 // katakda o'quvchining shu testdagi eng yaxshi natijasi. Oxirgi qator — sinf o'rtachasi.
 const buildClassJournal = async ({ gradeNumber, gradeLetter, days, quizIds: only }) => {
   const p = period(days);
-  const users = await User.find({ role: 'student', ...gradeFilter({ gradeNumber, gradeLetter }) })
+  const users = await User.find({ ...ACTIVE_STUDENT, ...gradeFilter({ gradeNumber, gradeLetter }) })
     .select('name phone grade')
     .sort(STUDENT_SORT)
     .limit(EXPORT_MAX)

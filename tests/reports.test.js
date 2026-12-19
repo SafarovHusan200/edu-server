@@ -244,6 +244,31 @@ describe('GET /reports', () => {
     expect(journal.average.scores[quiz._id]).toBeCloseTo(65);
     expect(journal.average.avg).toBeCloseTo(65);
 
+    // Bloklangan va tasdiqlanmagan o'quvchilar hisobotlarda umuman ko'rinmaydi
+    const { user: blocked } = await createUser({ name: 'Bloklangan', grade: { number: 5, letter: 'A' }, isBlocked: true });
+    await createUser({ name: 'Tasdiqlanmagan', grade: { number: 5, letter: 'A' }, isVerified: false });
+    await QuizAttempt.create({
+      quiz: quiz._id,
+      student: blocked._id,
+      attemptNumber: 1,
+      status: 'submitted',
+      scorePercent: 100,
+      passed: true,
+      submittedAt: new Date(),
+    });
+    const hiddenNames = ['Bloklangan', 'Tasdiqlanmagan'];
+    const journal2 = (
+      await request(app).get('/api/v1/reports/classes/journal?gradeNumber=5&gradeLetter=A').set(auth(token))
+    ).body.data.journal;
+    expect(journal2.students.map((s) => s.name).sort()).toEqual([ali.name, vali.name].sort());
+    // Sinf o'rtachasiga ham ta'sir qilmaydi
+    expect(journal2.average.scores[quiz._id]).toBeCloseTo(65);
+    const list = await request(app).get('/api/v1/reports/students?gradeNumber=5&gradeLetter=A').set(auth(token));
+    expect(list.body.data.students.map((s) => s.name)).not.toEqual(expect.arrayContaining([hiddenNames[0]]));
+    expect(list.body.data.students.map((s) => s.name)).not.toEqual(expect.arrayContaining([hiddenNames[1]]));
+    const overview = await request(app).get('/api/v1/reports/overview').set(auth(token));
+    expect(overview.body.data.overview.classes.find((c) => c.label === '5-A').students).toBe(2);
+
     const noGrade = await request(app).get('/api/v1/reports/classes/journal/export').set(auth(token));
     expect(noGrade.status).toBe(422);
     const noGradeJson = await request(app).get('/api/v1/reports/classes/journal').set(auth(token));
