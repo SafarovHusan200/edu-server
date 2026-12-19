@@ -69,6 +69,8 @@ class TypingRace {
     this.endsAt = null;
     this.endTimer = null;
     this.flushTimer = null;
+    // Tugatish tartibi: bir millisekundda tugatganlarni server qabul qilgan tartibda ajratadi
+    this.finishSeq = 0;
     this.touch();
   }
 
@@ -117,6 +119,7 @@ class TypingRace {
     player.keystrokes = 0;
     player.errors = 0;
     player.finishedMs = null;
+    player.finishOrder = null;
   }
 
   rejoin({ playerKey, socketId }) {
@@ -216,7 +219,10 @@ class TypingRace {
       player.progress = Math.min(correctPrefix(this.text, value), limit);
       player.keystrokes = Math.max(toCount(keystrokes), player.progress);
       player.errors = Math.min(toCount(errors), player.keystrokes);
-      if (player.progress === this.text.length) player.finishedMs = elapsed;
+      if (player.progress === this.text.length) {
+        player.finishedMs = elapsed;
+        player.finishOrder = ++this.finishSeq;
+      }
       this.touch();
       this.scheduleFlush();
       if (player.finishedMs !== null) this.finishIfAllDone();
@@ -247,7 +253,7 @@ class TypingRace {
     this.flushTimer.unref?.();
   }
 
-  // Avval tugatganlar (vaqti bo'yicha), keyin ko'proq to'g'ri yozganlar, teng bo'lsa — aniqrog'i
+  // Avval tugatganlar (vaqti, teng bo'lsa — qabul qilingan tartibi bo'yicha), keyin ko'proq to'g'ri yozganlar, teng bo'lsa — aniqrog'i
   standings() {
     const now = this.status === 'finished' ? this.finishedAt : Date.now();
     const elapsedAll = Math.max(0, now - this.startsAt);
@@ -266,16 +272,18 @@ class TypingRace {
           accuracy: p.keystrokes ? Math.round((1 - p.errors / p.keystrokes) * 100) : 100,
           finishedMs: p.finishedMs,
           joinedAt: p.joinedAt,
+          finishOrder: p.finishOrder,
         };
       })
       .sort(
         (a, b) =>
           (a.finishedMs ?? Infinity) - (b.finishedMs ?? Infinity) ||
+          (a.finishOrder ?? Infinity) - (b.finishOrder ?? Infinity) ||
           b.progress - a.progress ||
           b.accuracy - a.accuracy ||
           a.joinedAt - b.joinedAt
       )
-      .map(({ joinedAt: _, ...entry }, i) => ({ ...entry, rank: i + 1 }));
+      .map(({ joinedAt: _j, finishOrder: _f, ...entry }, i) => ({ ...entry, rank: i + 1 }));
   }
 
   finish() {

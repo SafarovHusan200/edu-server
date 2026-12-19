@@ -121,8 +121,12 @@ describe('Tez yozish bahsi', () => {
     await wait(900);
     const ended = once(host, 'race:end');
     const mine = once(players[0].socket, 'race:end');
+    // Ikkalasi bir millisekundda tugatadi: oldin qabul qilingani (Vali) birinchi, garchi Ali oldin
+    // qo'shilgan bo'lsa ham. Soat to'xtatilmasa, tez mashinada bu holat tasodifan yuz berardi.
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now());
     expect((await type(players[1], race, TEXT)).finished).toBe(true);
     expect((await type(players[0], race, TEXT)).finished).toBe(true);
+    clock.mockRestore();
     expect((await ended).standings.map((s) => s.name)).toEqual(['Vali', 'Ali']);
     expect((await mine).result.rank).toBe(2);
 
