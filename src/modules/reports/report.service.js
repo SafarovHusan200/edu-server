@@ -580,7 +580,7 @@ const JOURNAL_PDF_CHUNK = 12;
 
 // Sinf test jurnali: qatorlar — o'quvchilar, ustunlar — davr ichida topshirilgan testlar,
 // katakda o'quvchining shu testdagi eng yaxshi natijasi. Oxirgi qator — sinf o'rtachasi.
-const buildClassJournal = async ({ gradeNumber, gradeLetter, days }) => {
+const buildClassJournal = async ({ gradeNumber, gradeLetter, days, quizIds: only }) => {
   const p = period(days);
   const users = await User.find({ role: 'student', ...gradeFilter({ gradeNumber, gradeLetter }) })
     .select('name phone grade')
@@ -608,7 +608,11 @@ const buildClassJournal = async ({ gradeNumber, gradeLetter, days }) => {
     const key = String(b._id.quiz);
     if (!quizFirst.has(key) || b.firstAt < quizFirst.get(key)) quizFirst.set(key, b.firstAt);
   }
-  const allQuizIds = [...quizFirst.keys()].sort((a, b) => quizFirst.get(a) - quizFirst.get(b));
+  // Tanlangan testlar berilsa — faqat ular (o'rtacha ham shular bo'yicha)
+  const wanted = only?.length ? new Set(only.map(String)) : null;
+  const allQuizIds = [...quizFirst.keys()]
+    .filter((q) => !wanted || wanted.has(q))
+    .sort((a, b) => quizFirst.get(a) - quizFirst.get(b));
   const quizIds = allQuizIds.slice(-JOURNAL_MAX_QUIZZES);
   const quizzes = toMap(await Quiz.find({ _id: { $in: quizIds } }).select('title').lean());
 
@@ -660,8 +664,13 @@ const getClassJournal = async ({ gradeNumber, gradeLetter, days }) => {
   };
 };
 
-const exportClassJournal = async ({ gradeNumber, gradeLetter, days, format }) => {
-  const { p, users, rows, quizIds, allQuizIds, quizTitle } = await buildClassJournal({ gradeNumber, gradeLetter, days });
+const exportClassJournal = async ({ gradeNumber, gradeLetter, days, format, quizIds: only }) => {
+  const { p, users, rows, quizIds, allQuizIds, quizTitle } = await buildClassJournal({
+    gradeNumber,
+    gradeLetter,
+    days,
+    quizIds: only,
+  });
   const hidden = allQuizIds.length - quizIds.length;
 
   // PDF: testlar teng bo'laklarga (har birida 12 tagacha), "Testlar" va "O'rtacha" — oxirgisida

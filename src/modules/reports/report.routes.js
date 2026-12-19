@@ -31,6 +31,17 @@ const commonQuery = [
 const formatQuery = [
   query('format').optional().isIn(FORMATS).withMessage(`format: ${FORMATS.join(', ')}`),
 ];
+// Tanlangan testlar: vergul bilan ajratilgan ID lar (jurnal eksporti uchun)
+const quizIdsQuery = [
+  query('quizIds')
+    .optional({ values: 'falsy' })
+    .isString()
+    .custom((v) => {
+      const ids = v.split(',');
+      return ids.length <= 100 && ids.every((id) => /^[a-f\d]{24}$/i.test(id));
+    })
+    .withMessage("Testlar ro'yxati noto'g'ri"),
+];
 const idParam = [param('id').isMongoId().withMessage("ID noto'g'ri formatda")];
 
 const opts = (req) => ({
@@ -41,6 +52,7 @@ const opts = (req) => ({
   page: req.query.page,
   limit: req.query.limit,
   format: req.query.format || 'pdf',
+  quizIds: req.query.quizIds ? [...new Set(req.query.quizIds.split(','))] : undefined,
 });
 
 // Fayl nomi: "${name}-2026-12-19.pdf" yoki ".xlsx"
@@ -120,7 +132,8 @@ const gradeSuffix = ({ gradeNumber, gradeLetter }) => (gradeNumber ? `-${gradeNu
  *     description: >
  *       gradeNumber majburiy; gradeLetter berilmasa — butun parallel. Oxirgi 100 tagacha test;
  *       PDF'da 12 tadan ko'p bo'lsa, bir nechta jadvalga bo'linadi (har birida o'quvchilar ismi).
- *       O'quvchining o'rtachasi davrdagi barcha testlardan.
+ *       O'quvchining o'rtachasi davrdagi barcha testlardan. quizIds (vergul bilan) berilsa —
+ *       faqat shu testlar, o'rtacha ham ular bo'yicha.
  *     parameters:
  *       - { name: gradeNumber, in: query, required: true, schema: { type: integer } }
  *       - { name: gradeLetter, in: query, schema: { type: string } }
@@ -228,6 +241,7 @@ router.get(
   query('gradeNumber').notEmpty().withMessage('Sinfni tanlang'),
   commonQuery,
   formatQuery,
+  quizIdsQuery,
   validate,
   asyncHandler(async (req, res) =>
     sendFile(res, await reportService.exportClassJournal(opts(req)), `test-jurnali${gradeSuffix(req.query)}`)

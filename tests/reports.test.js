@@ -294,6 +294,36 @@ describe('GET /reports', () => {
       .parse(binary);
     expect(pdf.status).toBe(200);
     expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
+
+    // Faqat tanlangan testlar: ustunlar va o'rtacha shular bo'yicha
+    const picked = await request(app)
+      .get(
+        `/api/v1/reports/classes/journal/export?gradeNumber=5&gradeLetter=A&format=xlsx&quizIds=${quizzes[0]._id},${quizzes[2]._id}`
+      )
+      .set(auth(token))
+      .buffer(true)
+      .parse(binary);
+    expect(picked.status).toBe(200);
+    const pickedBook = new ExcelJS.Workbook();
+    await pickedBook.xlsx.load(picked.body);
+    const rows = [];
+    pickedBook.worksheets[0].eachRow((row) => rows.push(row.values.slice(1)));
+    expect(rows.find((r) => r[1] === "O'quvchi")).toEqual([
+      '#',
+      "O'quvchi",
+      'Telefon',
+      'Nazorat 1',
+      'Nazorat 3',
+      'Testlar',
+      "O'rtacha",
+    ]);
+    // Ali: 50 va 52 — o'rtacha 51
+    expect(rows.find((r) => r[1] === ali.name).slice(3)).toEqual([0.5, 0.52, 2, 0.51]);
+
+    const badIds = await request(app)
+      .get('/api/v1/reports/classes/journal/export?gradeNumber=5&quizIds=abc')
+      .set(auth(token));
+    expect(badIds.status).toBe(422);
   });
 
   test("ruxsatlar: o'qituvchi, o'quvchi va admin kira olmaydi; direktor admin bo'limiga kira olmaydi", async () => {
