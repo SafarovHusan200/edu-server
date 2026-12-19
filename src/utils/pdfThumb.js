@@ -10,7 +10,7 @@ const UPLOADS_ROOT = path.join(__dirname, '..', '..', 'uploads');
 // Fayllarni ochiq ushlab turmasin (eksport kam ishlatiladi, kesh foyda bermaydi)
 sharp.cache(false);
 
-const SIZE = 96; // px — PDF'da ~26pt kvadrat uchun yetarli aniqlik
+const SIZE = 160; // px — PDF'da ~42pt kvadrat uchun yetarli aniqlik
 
 // "/uploads/rewards/x.jpg" → uploads papkasidagi fayl. Papkadan tashqariga chiqadigan yo'l — null
 const resolveUpload = (publicPath) => {
@@ -23,15 +23,22 @@ const resolveUpload = (publicPath) => {
 const loadThumb = async (publicPath) => {
   const file = resolveUpload(publicPath);
   if (!file) return null;
-  try {
-    return await sharp(file)
-      .rotate()
-      .resize(SIZE, SIZE, { fit: 'contain', background: '#ffffff' })
-      .flatten({ background: '#ffffff' })
+  const render = (trim) => {
+    let img = sharp(file).rotate().flatten({ background: '#ffffff' });
+    // Atrofdagi bo'sh (bir xil rangli) chetlar kesiladi — mayda buyum kvadratni to'ldirsin
+    if (trim) img = img.trim({ threshold: 20 });
+    const pad = Math.round(SIZE * 0.06); // ramkaga tegib turmasin
+    return img
+      .resize(SIZE - pad * 2, SIZE - pad * 2, { fit: 'contain', background: '#ffffff' })
+      .extend({ top: pad, bottom: pad, left: pad, right: pad, background: '#ffffff' })
       .jpeg({ quality: 80 })
       .toBuffer();
+  };
+  try {
+    return await render(true);
   } catch {
-    return null;
+    // Kesish uddalanmasa (masalan, bir xil rangli rasm) — kesmasdan
+    return render(false).catch(() => null);
   }
 };
 

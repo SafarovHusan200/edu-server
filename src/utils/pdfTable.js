@@ -23,7 +23,7 @@ const PAD_X = 5;
 const PAD_Y = 4;
 const MARGIN = 36;
 // `type: 'items'` ustuni: katakda rasm (kichik kvadrat) va yonida matndan iborat qatorlar
-const THUMB = 26;
+const THUMB = 42;
 const THUMB_GAP = 6;
 const ITEM_GAP = 4;
 const A4 = { portrait: 595.28, landscape: 841.89 }; // sahifa kengligi (pt)
