@@ -162,6 +162,7 @@ describe('GET /reports', () => {
       `/api/v1/reports/students/${ali._id}/export`,
       '/api/v1/reports/teachers/export',
       `/api/v1/reports/teachers/${teacher._id}/export`,
+      '/api/v1/reports/classes/journal/export?gradeNumber=5&gradeLetter=A',
     ];
     for (const path of paths) {
       const res = await request(app).get(path).set(auth(token)).buffer(true).parse(binary);
@@ -169,6 +170,115 @@ describe('GET /reports', () => {
       expect(res.headers['content-type']).toBe('application/pdf');
       expect(res.body.subarray(0, 5).toString()).toBe('%PDF-');
     }
+  });
+
+  test('barcha hisobotlar Excel (xlsx) ko\'rinishida ham yuklanadi', async () => {
+    const { token, ali, teacher } = await seed();
+    const paths = [
+      '/api/v1/reports/overview/export',
+      '/api/v1/reports/students/export?gradeNumber=5&gradeLetter=A',
+      `/api/v1/reports/students/${ali._id}/export`,
+      '/api/v1/reports/teachers/export',
+      `/api/v1/reports/teachers/${teacher._id}/export`,
+      '/api/v1/reports/classes/journal/export?gradeNumber=5',
+    ];
+    for (const path of paths) {
+      const url = `${path}${path.includes('?') ? '&' : '?'}format=xlsx`;
+      const res = await request(app).get(url).set(auth(token)).buffer(true).parse(binary);
+      expect([url, res.status]).toEqual([url, 200]);
+      expect(res.headers['content-type']).toContain('spreadsheetml');
+      expect(res.headers['content-disposition']).toMatch(/\.xlsx"$/);
+      expect(res.body.subarray(0, 2).toString()).toBe('PK'); // xlsx — zip arxiv
+    }
+
+    const bad = await request(app).get('/api/v1/reports/overview/export?format=doc').set(auth(token));
+    expect(bad.status).toBe(422);
+  });
+
+  test("sinf test jurnali: o'quvchi × test, eng yaxshi natija va sinf o'rtachasi", async () => {
+    const { token, ali, vali, quiz } = await seed();
+    // Alining ikkinchi urinishi yaxshiroq — jurnalda eng yaxshisi turadi
+    await QuizAttempt.create({
+      quiz: quiz._id,
+      student: ali._id,
+      attemptNumber: 2,
+      status: 'submitted',
+      scorePercent: 90,
+      passed: true,
+      submittedAt: new Date(),
+    });
+
+    const ExcelJS = require('exceljs');
+    const res = await request(app)
+      .get('/api/v1/reports/classes/journal/export?gradeNumber=5&gradeLetter=A&format=xlsx')
+      .set(auth(token))
+      .buffer(true)
+      .parse(binary);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-disposition']).toContain('test-jurnali-5A-');
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(res.body);
+    const sheet = workbook.worksheets[0];
+    const values = [];
+    sheet.eachRow((row) => values.push(row.values.slice(1)));
+    const header = values.find((r) => r[1] === "O'quvchi");
+    expect(header).toEqual(['#', "O'quvchi", 'Telefon', 'Matematika', 'Testlar', "O'rtacha"]);
+
+    const rowOf = (name) => values.find((r) => r[1] === name);
+    expect(rowOf(ali.name).slice(3)).toEqual([0.9, 1, 0.9]);
+    expect(rowOf(vali.name).slice(3)).toEqual([0.4, 1, 0.4]);
+    // Sinf o'rtachasi — eng yaxshi natijalar o'rtachasi: (90 + 40) / 2
+    expect(rowOf("Sinf o'rtachasi")[3]).toBeCloseTo(0.65);
+
+    const noGrade = await request(app).get('/api/v1/reports/classes/journal/export').set(auth(token));
+    expect(noGrade.status).toBe(422);
+  });
+
+  test("test jurnali: 12 tadan ko'p test — Excel'da hammasi, PDF bir nechta jadvalga bo'linadi", async () => {
+    const { token, teacher, ali } = await seed();
+    const quizzes = await Quiz.create(
+      Array.from({ length: 14 }, (_, i) => ({
+        title: `Nazorat ${i + 1}`,
+        createdBy: teacher._id,
+        timeLimit: 30,
+        targetGrades: [{ number: 5, letter: 'A' }],
+      }))
+    );
+    await QuizAttempt.create(
+      quizzes.map((q, i) => ({
+        quiz: q._id,
+        student: ali._id,
+        attemptNumber: 1,
+        status: 'submitted',
+        scorePercent: 50 + i,
+        passed: true,
+        submittedAt: new Date(Date.now() - (20 - i) * 60 * 1000),
+      }))
+    );
+
+    const ExcelJS = require('exceljs');
+    const xlsx = await request(app)
+      .get('/api/v1/reports/classes/journal/export?gradeNumber=5&gradeLetter=A&format=xlsx')
+      .set(auth(token))
+      .buffer(true)
+      .parse(binary);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(xlsx.body);
+    let header;
+    workbook.worksheets[0].eachRow((row) => {
+      if (row.values[2] === "O'quvchi") header = row.values.slice(1);
+    });
+    // Matematika (seed) + 14 ta nazorat — 15 ta test ustuni
+    expect(header.filter((h) => h === 'Matematika' || /^Nazorat \d+$/.test(h))).toHaveLength(15);
+
+    const pdf = await request(app)
+      .get('/api/v1/reports/classes/journal/export?gradeNumber=5&gradeLetter=A')
+      .set(auth(token))
+      .buffer(true)
+      .parse(binary);
+    expect(pdf.status).toBe(200);
+    expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
   });
 
   test("ruxsatlar: o'qituvchi, o'quvchi va admin kira olmaydi; direktor admin bo'limiga kira olmaydi", async () => {

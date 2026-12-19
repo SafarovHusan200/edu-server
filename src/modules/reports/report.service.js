@@ -1,6 +1,6 @@
 // src/modules/reports/report.service.js
 // Direktor hisobotlari (faqat o'qish): o'quvchilar va o'qituvchilar ko'rsatkichlari,
-// sinf bo'yicha jamlanma va ularning PDF ko'rinishi.
+// sinf bo'yicha jamlanma, sinf test jurnali va ularning PDF / Excel ko'rinishi.
 //
 // Davr (`days`) test natijalari va faollikka qo'llanadi; kurs o'zlashtirishi va yaratilgan
 // kontent — hozirgi holat (davrdan qat'i nazar).
@@ -22,7 +22,7 @@ const ApiError = require('../../utils/ApiError');
 const { escapeRegex } = require('../../utils/escapeRegex');
 const { getPagination, buildMeta } = require('../../utils/paginate');
 const { getTashkentDateString } = require('../../utils/tashkentDate');
-const { renderTablePdf } = require('../../utils/pdfTable');
+const { renderTable, fmtDateTime, fmtDate, fmtPercent, fmtNum } = require('../../utils/tableExport');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DONE_STATUSES = ['submitted', 'reviewed'];
@@ -39,25 +39,6 @@ const period = (days) => ({
 const round1 = (n) => (n === null || n === undefined ? null : Math.round(n * 10) / 10);
 
 const gradeLabel = (grade) => (grade?.number ? `${grade.number}-${grade.letter ?? ''}` : '');
-
-const tashkentDateTime = new Intl.DateTimeFormat('ru-RU', {
-  timeZone: 'Asia/Tashkent',
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-});
-const tashkentDate = new Intl.DateTimeFormat('ru-RU', {
-  timeZone: 'Asia/Tashkent',
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-});
-const fmtDateTime = (d) => (d ? tashkentDateTime.format(new Date(d)).replace(',', '') : '—');
-const fmtDate = (d) => (d ? tashkentDate.format(new Date(d)) : '—');
-const fmtPercent = (n) => (n === null || n === undefined ? '—' : `${round1(n)}%`);
-const fmtNum = (n) => String(Math.round(n ?? 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
 // "5-A" / "5" ko'rinishidagi sinf filtri
 const gradeFilter = ({ gradeNumber, gradeLetter }) => {
@@ -512,90 +493,204 @@ const getTeacherReport = async (teacherId, { days }) => {
   };
 };
 
-// ---------- PDF ----------
+// ---------- eksport (PDF / Excel) ----------
+// Har bir eksport jadval tavsifini quradi, renderTable uni so'ralgan formatga aylantiradi.
 
 const periodText = (days) => `Davr: oxirgi ${days} kun (testlar va faollik) · ${fmtDateTime(new Date())}`;
 
+const classScope = ({ gradeNumber, gradeLetter }) =>
+  gradeNumber ? `${gradeNumber}${gradeLetter ? `-${gradeLetter}` : ''} sinf` : 'Barcha sinflar';
+
 // Sinf jamlanmasi
-const exportOverviewPdf = async ({ days }) => {
+const exportOverview = async ({ days, format }) => {
   const o = await getOverview({ days });
   const t = o.totals;
-  return renderTablePdf({
-    title: "Maktab hisoboti — sinflar bo'yicha",
-    subtitle: [
-      `${fmtNum(t.students)} o'quvchi (${fmtNum(t.activeStudents)} faol)`,
-      `${fmtNum(t.teachers)} o'qituvchi (${fmtNum(t.activeTeachers)} faol)`,
-      `${fmtNum(t.attempts)} ta test, o'rtacha ${fmtPercent(t.avgScore)}`,
-      periodText(o.days),
-    ].join(' · '),
-    columns: [
-      { key: 'label', label: 'Sinf', width: 6 },
-      { key: 'students', label: "O'quvchilar", width: 8, align: 'right' },
-      { key: 'activeStudents', label: 'Faol', width: 6, align: 'right' },
-      { key: 'attempts', label: 'Testlar', width: 6, align: 'right' },
-      { key: 'avgScore', label: "O'rtacha ball", width: 8, align: 'right' },
-      { key: 'avgProgress', label: "Kurs o'zlashtirish", width: 9, align: 'right' },
-      { key: 'certificates', label: 'Sertifikatlar', width: 8, align: 'right' },
-    ],
-    rows: o.classes.map((c) => ({
-      ...c,
-      students: fmtNum(c.students),
-      activeStudents: fmtNum(c.activeStudents),
-      attempts: fmtNum(c.attempts),
-      avgScore: fmtPercent(c.avgScore),
-      avgProgress: fmtPercent(c.avgProgress),
-      certificates: fmtNum(c.certificates),
-    })),
-  });
+  return renderTable(
+    {
+      title: "Maktab hisoboti — sinflar bo'yicha",
+      subtitle: [
+        `${fmtNum(t.students)} o'quvchi (${fmtNum(t.activeStudents)} faol)`,
+        `${fmtNum(t.teachers)} o'qituvchi (${fmtNum(t.activeTeachers)} faol)`,
+        `${fmtNum(t.attempts)} ta test, o'rtacha ${fmtPercent(t.avgScore)}`,
+        periodText(o.days),
+      ],
+      sheetName: 'Sinflar',
+      columns: [
+        { key: 'label', label: 'Sinf', width: 6 },
+        { key: 'students', label: "O'quvchilar", width: 8, type: 'int' },
+        { key: 'activeStudents', label: 'Faol', width: 6, type: 'int' },
+        { key: 'attempts', label: 'Testlar', width: 6, type: 'int' },
+        { key: 'avgScore', label: "O'rtacha ball", width: 8, type: 'percent' },
+        { key: 'avgProgress', label: "Kurs o'zlashtirish", width: 9, type: 'percent' },
+        { key: 'certificates', label: 'Sertifikatlar', width: 8, type: 'int' },
+      ],
+      rows: o.classes.map((c) => ({ ...c, label: c.label === '—' ? "Sinfi yo'q" : c.label })),
+    },
+    format
+  );
 };
 
-// O'quvchilar ro'yxati (masalan, bitta sinf)
-const exportStudentsPdf = async ({ search, gradeNumber, gradeLetter, days }) => {
+// O'quvchilar ro'yxati: bitta sinf, parallel yoki butun maktab (sinflar tartibida)
+const exportStudents = async ({ search, gradeNumber, gradeLetter, days, format }) => {
   const p = period(days);
   const filter = { role: 'student', ...gradeFilter({ gradeNumber, gradeLetter }), ...searchFilter(search) };
   const users = await User.find(filter).select(STUDENT_SELECT).sort(STUDENT_SORT).limit(EXPORT_MAX).lean();
   const metrics = await studentMetrics(users.map((u) => u._id), p);
 
-  const scope = gradeNumber ? `${gradeNumber}${gradeLetter ? `-${gradeLetter}` : ''} sinf` : 'Barcha sinflar';
-  return renderTablePdf({
-    title: `O'quvchilar hisoboti — ${scope}`,
-    subtitle: [`${fmtNum(users.length)} o'quvchi`, search ? `Qidiruv: «${String(search).trim()}»` : null, periodText(p.days)]
-      .filter(Boolean)
-      .join(' · '),
-    columns: [
-      { key: 'no', label: '#', width: 3, align: 'right' },
-      { key: 'name', label: "O'quvchi", width: 15 },
-      { key: 'grade', label: 'Sinf', width: 4 },
-      { key: 'attempts', label: 'Testlar', width: 5, align: 'right' },
-      { key: 'avgScore', label: "O'rtacha ball", width: 7, align: 'right' },
-      { key: 'passed', label: "O'tgan", width: 5, align: 'right' },
-      { key: 'courses', label: 'Kurslar', width: 5, align: 'right' },
-      { key: 'avgProgress', label: "O'zlashtirish", width: 7, align: 'right' },
-      { key: 'certificates', label: 'Sertifikat', width: 6, align: 'right' },
-      { key: 'activeDays', label: 'Faol kun', width: 5, align: 'right' },
-      { key: 'lastLogin', label: 'Oxirgi kirish', width: 9 },
-    ],
-    rows: users.map((u, i) => {
-      const m = metrics.get(String(u._id));
-      return {
+  return renderTable(
+    {
+      title: `O'quvchilar hisoboti — ${classScope({ gradeNumber, gradeLetter })}`,
+      subtitle: [
+        `${fmtNum(users.length)} o'quvchi`,
+        search ? `Qidiruv: «${String(search).trim()}»` : null,
+        periodText(p.days),
+      ],
+      sheetName: "O'quvchilar",
+      columns: [
+        { key: 'no', label: '#', width: 3, type: 'int' },
+        { key: 'name', label: "O'quvchi", width: 15 },
+        { key: 'phone', label: 'Telefon', width: 8, pdf: false },
+        { key: 'grade', label: 'Sinf', width: 4 },
+        { key: 'attempts', label: 'Testlar', width: 5, type: 'int' },
+        { key: 'avgScore', label: "O'rtacha ball", width: 7, type: 'percent' },
+        { key: 'passed', label: "O'tgan", width: 5, type: 'int' },
+        { key: 'courses', label: 'Kurslar', width: 5, type: 'int' },
+        { key: 'avgProgress', label: "O'zlashtirish", width: 7, type: 'percent' },
+        { key: 'certificates', label: 'Sertifikat', width: 6, type: 'int' },
+        { key: 'activeDays', label: 'Faol kun', width: 5, type: 'int' },
+        { key: 'lastLogin', label: 'Oxirgi kirish', width: 9, type: 'datetime', empty: 'Kirmagan' },
+      ],
+      rows: users.map((u, i) => ({
         no: i + 1,
         name: u.name,
+        phone: u.phone,
         grade: gradeLabel(u.grade),
-        attempts: m.attempts,
-        avgScore: fmtPercent(m.avgScore),
-        passed: m.passed,
-        courses: m.courses,
-        avgProgress: fmtPercent(m.avgProgress),
-        certificates: m.certificates,
-        activeDays: m.activeDays,
-        lastLogin: fmtDateTime(u.lastLogin),
-      };
-    }),
+        lastLogin: u.lastLogin,
+        ...metrics.get(String(u._id)),
+      })),
+    },
+    format
+  );
+};
+
+// Jurnaldagi testlar chegarasi (eng oxirgilari qoladi). PDF'da bir sahifaga 12 tagacha test ustuni
+// sig'adi — ko'prog'i bir nechta jadvalga bo'linadi, har birida o'quvchilar ismi takrorlanadi.
+const JOURNAL_MAX_QUIZZES = 100;
+const JOURNAL_PDF_CHUNK = 12;
+
+// Sinf test jurnali: qatorlar — o'quvchilar, ustunlar — davr ichida topshirilgan testlar,
+// katakda o'quvchining shu testdagi eng yaxshi natijasi. Oxirgi qator — sinf o'rtachasi.
+const exportClassJournal = async ({ gradeNumber, gradeLetter, days, format }) => {
+  const p = period(days);
+  const users = await User.find({ role: 'student', ...gradeFilter({ gradeNumber, gradeLetter }) })
+    .select('name phone grade')
+    .sort(STUDENT_SORT)
+    .limit(EXPORT_MAX)
+    .lean();
+  const ids = users.map((u) => u._id);
+
+  const best = ids.length
+    ? await QuizAttempt.aggregate([
+        { $match: { student: { $in: ids }, status: { $in: DONE_STATUSES }, submittedAt: { $gte: p.since } } },
+        {
+          $group: {
+            _id: { student: '$student', quiz: '$quiz' },
+            score: { $max: '$scorePercent' },
+            firstAt: { $min: '$submittedAt' },
+          },
+        },
+      ])
+    : [];
+
+  // Testlar birinchi topshirilgan sanasi bo'yicha; sig'maganda — eng oxirgilari qoladi
+  const quizFirst = new Map();
+  for (const b of best) {
+    const key = String(b._id.quiz);
+    if (!quizFirst.has(key) || b.firstAt < quizFirst.get(key)) quizFirst.set(key, b.firstAt);
+  }
+  const allQuizIds = [...quizFirst.keys()].sort((a, b) => quizFirst.get(a) - quizFirst.get(b));
+  const quizIds = allQuizIds.slice(-JOURNAL_MAX_QUIZZES);
+  const quizzes = toMap(await Quiz.find({ _id: { $in: quizIds } }).select('title').lean());
+
+  const scores = new Map(best.map((b) => [`${b._id.student}:${b._id.quiz}`, b.score]));
+  const avg = (list) => (list.length ? list.reduce((s, n) => s + n, 0) / list.length : null);
+
+  const rows = users.map((u, i) => {
+    const row = { no: i + 1, name: u.name, phone: u.phone, grade: gradeLabel(u.grade) };
+    for (const q of quizIds) {
+      const score = scores.get(`${u._id}:${q}`);
+      if (score !== undefined) row[`q${q}`] = score;
+    }
+    // O'rtacha va soni — davrdagi barcha testlar bo'yicha (chegaradan tashqaridagilari ham)
+    const all = allQuizIds.map((q) => scores.get(`${u._id}:${q}`)).filter((s) => s !== undefined);
+    row.taken = all.length;
+    row.avg = avg(all);
+    return row;
   });
+
+  const summary = { name: "Sinf o'rtachasi" };
+  for (const q of quizIds) {
+    summary[`q${q}`] = avg(users.map((u) => scores.get(`${u._id}:${q}`)).filter((s) => s !== undefined));
+  }
+  summary.avg = avg(rows.map((r) => r.avg).filter((s) => s !== null));
+  if (users.length) rows.push(summary);
+
+  const quizTitle = (q) => quizzes.get(q)?.title ?? "O'chirilgan test";
+  const hidden = allQuizIds.length - quizIds.length;
+
+  // PDF: testlar teng bo'laklarga (har birida 12 tagacha), "Testlar" va "O'rtacha" — oxirgisida
+  const fixedKeys = ['no', 'name', ...(gradeLetter ? [] : ['grade'])];
+  const chunkCount = Math.max(1, Math.ceil(quizIds.length / JOURNAL_PDF_CHUNK));
+  const chunkSize = Math.ceil(quizIds.length / chunkCount) || 1;
+  const pdfSections = Array.from({ length: chunkCount }, (_, k) => {
+    const from = k * chunkSize;
+    const part = quizIds.slice(from, from + chunkSize);
+    const last = k === chunkCount - 1;
+    const names = part.map((q, i) => `${from + i + 1} — ${quizTitle(q)}`).join('; ');
+    return {
+      heading: chunkCount > 1 ? `${from + 1}–${from + part.length}-testlar (${k + 1} / ${chunkCount})` : undefined,
+      note: part.length ? `Testlar: ${names}` : undefined,
+      keys: [...fixedKeys, ...part.map((q) => `q${q}`), ...(last ? ['taken', 'avg'] : [])],
+    };
+  });
+
+  return renderTable(
+    {
+      title: `Test jurnali — ${classScope({ gradeNumber, gradeLetter })}`,
+      subtitle: [
+        `${fmtNum(users.length)} o'quvchi`,
+        `${fmtNum(allQuizIds.length)} ta test`,
+        hidden > 0 ? `jadvalda oxirgi ${quizIds.length} tasi (o'rtacha barchasidan)` : null,
+        format !== 'xlsx' && chunkCount > 1 ? `${chunkCount} ta jadvalga bo'lingan` : null,
+        "katakda — eng yaxshi natija, bo'sh — topshirmagan",
+        periodText(p.days),
+      ],
+      sheetName: 'Test jurnali',
+      columns: [
+        { key: 'no', label: '#', width: 3, type: 'int' },
+        { key: 'name', label: "O'quvchi", width: 14 },
+        { key: 'phone', label: 'Telefon', width: 8, pdf: false },
+        ...(gradeLetter ? [] : [{ key: 'grade', label: 'Sinf', width: 4 }]),
+        ...quizIds.map((q, i) => ({
+          key: `q${q}`,
+          label: quizTitle(q),
+          pdfLabel: `${i + 1}-test`,
+          width: 6,
+          type: 'percent',
+          empty: '',
+        })),
+        { key: 'taken', label: 'Testlar', width: 6, type: 'int' },
+        { key: 'avg', label: "O'rtacha", width: 7, type: 'percent' },
+      ],
+      pdfSections,
+      rows,
+    },
+    format
+  );
 };
 
 // Bitta o'quvchi: ko'rsatkichlar, kurslar va testlar
-const exportStudentPdf = async (studentId, { days }) => {
+const exportStudent = async (studentId, { days, format }) => {
   const r = await getStudentReport(studentId, { days });
   const s = r.student;
   const summary = [
@@ -613,7 +708,7 @@ const exportStudentPdf = async (studentId, { days }) => {
       kind: 'Kurs',
       title: c.course?.title ?? '—',
       teacher: c.course?.teacher ?? '—',
-      result: fmtPercent(c.progress),
+      result: c.progress,
       status: c.status === 'completed' ? 'Tugatilgan' : "O'qimoqda",
       date: fmtDate(c.enrolledAt),
     })),
@@ -621,29 +716,33 @@ const exportStudentPdf = async (studentId, { days }) => {
       kind: 'Test',
       title: a.quiz?.title ?? '—',
       teacher: a.quiz?.teacher ?? '—',
-      result: fmtPercent(a.scorePercent),
+      result: a.scorePercent,
       status: a.passed ? "O'tgan" : "O'tmagan",
       date: fmtDateTime(a.submittedAt),
     })),
   ];
 
-  return renderTablePdf({
-    title: `O'quvchi hisoboti — ${s.name}`,
-    subtitle: summary,
-    columns: [
-      { key: 'kind', label: 'Turi', width: 5 },
-      { key: 'title', label: 'Nomi', width: 24 },
-      { key: 'teacher', label: "O'qituvchi", width: 13 },
-      { key: 'result', label: 'Natija', width: 7, align: 'right' },
-      { key: 'status', label: 'Holat', width: 8 },
-      { key: 'date', label: 'Sana', width: 10 },
-    ],
-    rows,
-  });
+  return renderTable(
+    {
+      title: `O'quvchi hisoboti — ${s.name}`,
+      subtitle: summary,
+      sheetName: "O'quvchi",
+      columns: [
+        { key: 'kind', label: 'Turi', width: 5 },
+        { key: 'title', label: 'Nomi', width: 24 },
+        { key: 'teacher', label: "O'qituvchi", width: 13 },
+        { key: 'result', label: 'Natija', width: 7, type: 'percent' },
+        { key: 'status', label: 'Holat', width: 8 },
+        { key: 'date', label: 'Sana', width: 10 },
+      ],
+      rows,
+    },
+    format
+  );
 };
 
 // O'qituvchilar ro'yxati
-const exportTeachersPdf = async ({ search, days }) => {
+const exportTeachers = async ({ search, days, format }) => {
   const p = period(days);
   const users = await User.find({ role: 'teacher', ...searchFilter(search) })
     .select(TEACHER_SELECT)
@@ -652,45 +751,47 @@ const exportTeachersPdf = async ({ search, days }) => {
     .lean();
   const metrics = await teacherMetrics(users.map((u) => u._id), p);
 
-  return renderTablePdf({
-    title: "O'qituvchilar hisoboti",
-    subtitle: [`${fmtNum(users.length)} o'qituvchi`, search ? `Qidiruv: «${String(search).trim()}»` : null, periodText(p.days)]
-      .filter(Boolean)
-      .join(' · '),
-    columns: [
-      { key: 'no', label: '#', width: 3, align: 'right' },
-      { key: 'name', label: "O'qituvchi", width: 15 },
-      { key: 'courses', label: 'Kurslar', width: 5, align: 'right' },
-      { key: 'lessons', label: 'Darslar', width: 5, align: 'right' },
-      { key: 'quizzes', label: 'Testlar', width: 5, align: 'right' },
-      { key: 'boardTools', label: 'Super-ustoz', width: 7, align: 'right' },
-      { key: 'courseStudents', label: "Kurs o'quvchilari", width: 8, align: 'right' },
-      { key: 'quizAttempts', label: 'Test urinishlari', width: 7, align: 'right' },
-      { key: 'avgQuizScore', label: "O'rtacha ball", width: 7, align: 'right' },
-      { key: 'activeDays', label: 'Faol kun', width: 5, align: 'right' },
-      { key: 'lastLogin', label: 'Oxirgi kirish', width: 9 },
-    ],
-    rows: users.map((u, i) => {
-      const m = metrics.get(String(u._id));
-      return {
-        no: i + 1,
-        name: u.name,
-        courses: m.courses,
-        lessons: m.lessons,
-        quizzes: m.quizzes,
-        boardTools: m.liveQuizzes + m.boardLessons + m.zakovatSets,
-        courseStudents: m.courseStudents,
-        quizAttempts: m.quizAttempts,
-        avgQuizScore: fmtPercent(m.avgQuizScore),
-        activeDays: m.activeDays,
-        lastLogin: fmtDateTime(u.lastLogin),
-      };
-    }),
-  });
+  return renderTable(
+    {
+      title: "O'qituvchilar hisoboti",
+      subtitle: [
+        `${fmtNum(users.length)} o'qituvchi`,
+        search ? `Qidiruv: «${String(search).trim()}»` : null,
+        periodText(p.days),
+      ],
+      sheetName: "O'qituvchilar",
+      columns: [
+        { key: 'no', label: '#', width: 3, type: 'int' },
+        { key: 'name', label: "O'qituvchi", width: 15 },
+        { key: 'phone', label: 'Telefon', width: 8, pdf: false },
+        { key: 'courses', label: 'Kurslar', width: 5, type: 'int' },
+        { key: 'lessons', label: 'Darslar', width: 5, type: 'int' },
+        { key: 'quizzes', label: 'Testlar', width: 5, type: 'int' },
+        { key: 'boardTools', label: 'Super-ustoz', width: 7, type: 'int' },
+        { key: 'courseStudents', label: "Kurs o'quvchilari", width: 8, type: 'int' },
+        { key: 'quizAttempts', label: 'Test urinishlari', width: 7, type: 'int' },
+        { key: 'avgQuizScore', label: "O'rtacha ball", width: 7, type: 'percent' },
+        { key: 'activeDays', label: 'Faol kun', width: 5, type: 'int' },
+        { key: 'lastLogin', label: 'Oxirgi kirish', width: 9, type: 'datetime', empty: 'Kirmagan' },
+      ],
+      rows: users.map((u, i) => {
+        const m = metrics.get(String(u._id));
+        return {
+          no: i + 1,
+          name: u.name,
+          phone: u.phone,
+          lastLogin: u.lastLogin,
+          ...m,
+          boardTools: m.liveQuizzes + m.boardLessons + m.zakovatSets,
+        };
+      }),
+    },
+    format
+  );
 };
 
 // Bitta o'qituvchi: kurslari va testlari natijalari
-const exportTeacherPdf = async (teacherId, { days }) => {
+const exportTeacher = async (teacherId, { days, format }) => {
   const r = await getTeacherReport(teacherId, { days });
   const t = r.teacher;
   const summary = [
@@ -709,7 +810,7 @@ const exportTeacherPdf = async (teacherId, { days }) => {
       info: `${c.lessons} dars${c.isPublished ? '' : ' · nashr qilinmagan'}`,
       students: c.students,
       count: c.completed,
-      result: fmtPercent(c.avgProgress),
+      result: c.avgProgress,
     })),
     ...r.quizzes.map((q) => ({
       kind: 'Test',
@@ -717,23 +818,27 @@ const exportTeacherPdf = async (teacherId, { days }) => {
       info: q.targetGrades.length ? `${q.targetGrades.join(', ')} sinf` : '',
       students: q.students,
       count: q.attempts,
-      result: fmtPercent(q.avgScore),
+      result: q.avgScore,
     })),
   ];
 
-  return renderTablePdf({
-    title: `O'qituvchi hisoboti — ${t.name}`,
-    subtitle: summary,
-    columns: [
-      { key: 'kind', label: 'Turi', width: 5 },
-      { key: 'title', label: 'Nomi', width: 24 },
-      { key: 'info', label: 'Izoh', width: 14 },
-      { key: 'students', label: "O'quvchilar", width: 7, align: 'right' },
-      { key: 'count', label: 'Tugatgan / urinish', width: 9, align: 'right' },
-      { key: 'result', label: "O'zlashtirish / ball", width: 9, align: 'right' },
-    ],
-    rows,
-  });
+  return renderTable(
+    {
+      title: `O'qituvchi hisoboti — ${t.name}`,
+      subtitle: summary,
+      sheetName: "O'qituvchi",
+      columns: [
+        { key: 'kind', label: 'Turi', width: 5 },
+        { key: 'title', label: 'Nomi', width: 24 },
+        { key: 'info', label: 'Izoh', width: 14 },
+        { key: 'students', label: "O'quvchilar", width: 7, type: 'int' },
+        { key: 'count', label: 'Tugatgan / urinish', width: 9, type: 'int' },
+        { key: 'result', label: "O'zlashtirish / ball", width: 9, type: 'percent' },
+      ],
+      rows,
+    },
+    format
+  );
 };
 
 module.exports = {
@@ -742,9 +847,10 @@ module.exports = {
   getStudentReport,
   listTeachers,
   getTeacherReport,
-  exportOverviewPdf,
-  exportStudentsPdf,
-  exportStudentPdf,
-  exportTeachersPdf,
-  exportTeacherPdf,
+  exportOverview,
+  exportStudents,
+  exportClassJournal,
+  exportStudent,
+  exportTeachers,
+  exportTeacher,
 };

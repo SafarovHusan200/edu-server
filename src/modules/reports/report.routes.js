@@ -11,6 +11,7 @@ const validate = require('../../middleware/validate');
 const asyncHandler = require('../../utils/asyncHandler');
 const ApiResponse = require('../../utils/ApiResponse');
 const reportService = require('./report.service');
+const { FORMATS } = require('../../utils/tableExport');
 
 const REPORT_ROLES = ['director', 'superadmin'];
 const PERIODS = [7, 30, 90, 365];
@@ -27,6 +28,9 @@ const commonQuery = [
     .isIn(['A', 'B', 'V', 'C', 'D', 'E', 'F'])
     .withMessage("Sinf harfi noto'g'ri"),
 ];
+const formatQuery = [
+  query('format').optional().isIn(FORMATS).withMessage(`format: ${FORMATS.join(', ')}`),
+];
 const idParam = [param('id').isMongoId().withMessage("ID noto'g'ri formatda")];
 
 const opts = (req) => ({
@@ -36,15 +40,19 @@ const opts = (req) => ({
   gradeLetter: req.query.gradeLetter,
   page: req.query.page,
   limit: req.query.limit,
+  format: req.query.format || 'pdf',
 });
 
-const sendPdf = (res, pdf, name) => {
+// Fayl nomi: "${name}-2026-12-19.pdf" yoki ".xlsx"
+const sendFile = (res, { buffer, contentType, ext }, name) => {
   const date = new Date().toISOString().slice(0, 10);
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="${name}-${date}.pdf"`);
-  res.setHeader('Content-Length', pdf.length);
-  res.status(200).end(pdf);
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Content-Disposition', `attachment; filename="${name}-${date}.${ext}"`);
+  res.setHeader('Content-Length', buffer.length);
+  res.status(200).end(buffer);
 };
+
+const gradeSuffix = ({ gradeNumber, gradeLetter }) => (gradeNumber ? `-${gradeNumber}${gradeLetter ?? ''}` : '');
 
 /**
  * @swagger
@@ -66,10 +74,14 @@ const sendPdf = (res, pdf, name) => {
  *
  * /reports/overview/export:
  *   get:
- *     summary: "Sinflar jamlanmasi — PDF"
+ *     summary: "Sinflar jamlanmasi — PDF yoki Excel"
  *     tags: [Reports]
+ *     description: "Barcha eksportlar format=pdf (standart) yoki format=xlsx qabul qiladi."
+ *     parameters:
+ *       - { name: days, in: query, schema: { type: integer, enum: [7, 30, 90, 365] } }
+ *       - { name: format, in: query, schema: { type: string, enum: [pdf, xlsx] } }
  *     responses:
- *       200: { description: PDF, content: { application/pdf: { schema: { type: string, format: binary } } } }
+ *       200: { description: PDF yoki XLSX, content: { application/pdf: { schema: { type: string, format: binary } } } }
  *
  * /reports/students:
  *   get:
@@ -87,10 +99,26 @@ const sendPdf = (res, pdf, name) => {
  *
  * /reports/students/export:
  *   get:
- *     summary: "O'quvchilar ro'yxati (filtr bilan) — PDF"
+ *     summary: "O'quvchilar ro'yxati (sinf / parallel / qidiruv filtri bilan) — PDF yoki Excel"
  *     tags: [Reports]
  *     responses:
- *       200: { description: PDF }
+ *       200: { description: PDF yoki XLSX }
+ *
+ * /reports/classes/journal/export:
+ *   get:
+ *     summary: "Sinf test jurnali: o'quvchi × test, katakda eng yaxshi natija — PDF yoki Excel"
+ *     tags: [Reports]
+ *     description: >
+ *       gradeNumber majburiy; gradeLetter berilmasa — butun parallel. Oxirgi 100 tagacha test;
+ *       PDF'da 12 tadan ko'p bo'lsa, bir nechta jadvalga bo'linadi (har birida o'quvchilar ismi).
+ *       O'quvchining o'rtachasi davrdagi barcha testlardan.
+ *     parameters:
+ *       - { name: gradeNumber, in: query, required: true, schema: { type: integer } }
+ *       - { name: gradeLetter, in: query, schema: { type: string } }
+ *       - { name: days, in: query, schema: { type: integer, enum: [7, 30, 90, 365] } }
+ *       - { name: format, in: query, schema: { type: string, enum: [pdf, xlsx] } }
+ *     responses:
+ *       200: { description: PDF yoki XLSX }
  *
  * /reports/students/{id}:
  *   get:
@@ -102,10 +130,10 @@ const sendPdf = (res, pdf, name) => {
  *
  * /reports/students/{id}/export:
  *   get:
- *     summary: "Bitta o'quvchi hisoboti — PDF"
+ *     summary: "Bitta o'quvchi hisoboti — PDF yoki Excel"
  *     tags: [Reports]
  *     responses:
- *       200: { description: PDF }
+ *       200: { description: PDF yoki XLSX }
  *
  * /reports/teachers:
  *   get:
@@ -116,10 +144,10 @@ const sendPdf = (res, pdf, name) => {
  *
  * /reports/teachers/export:
  *   get:
- *     summary: "O'qituvchilar ro'yxati — PDF"
+ *     summary: "O'qituvchilar ro'yxati — PDF yoki Excel"
  *     tags: [Reports]
  *     responses:
- *       200: { description: PDF }
+ *       200: { description: PDF yoki XLSX }
  *
  * /reports/teachers/{id}:
  *   get:
@@ -131,10 +159,10 @@ const sendPdf = (res, pdf, name) => {
  *
  * /reports/teachers/{id}/export:
  *   get:
- *     summary: "Bitta o'qituvchi hisoboti — PDF"
+ *     summary: "Bitta o'qituvchi hisoboti — PDF yoki Excel"
  *     tags: [Reports]
  *     responses:
- *       200: { description: PDF }
+ *       200: { description: PDF yoki XLSX }
  */
 
 router.get(
@@ -150,8 +178,9 @@ router.get(
 router.get(
   '/overview/export',
   commonQuery,
+  formatQuery,
   validate,
-  asyncHandler(async (req, res) => sendPdf(res, await reportService.exportOverviewPdf(opts(req)), 'maktab-hisoboti'))
+  asyncHandler(async (req, res) => sendFile(res, await reportService.exportOverview(opts(req)), 'maktab-hisoboti'))
 );
 
 router.get(
@@ -167,12 +196,22 @@ router.get(
 router.get(
   '/students/export',
   commonQuery,
+  formatQuery,
   validate,
-  asyncHandler(async (req, res) => {
-    const { gradeNumber, gradeLetter } = req.query;
-    const suffix = gradeNumber ? `-${gradeNumber}${gradeLetter ?? ''}` : '';
-    sendPdf(res, await reportService.exportStudentsPdf(opts(req)), `oquvchilar${suffix}`);
-  })
+  asyncHandler(async (req, res) =>
+    sendFile(res, await reportService.exportStudents(opts(req)), `oquvchilar${gradeSuffix(req.query)}`)
+  )
+);
+
+router.get(
+  '/classes/journal/export',
+  query('gradeNumber').notEmpty().withMessage('Sinfni tanlang'),
+  commonQuery,
+  formatQuery,
+  validate,
+  asyncHandler(async (req, res) =>
+    sendFile(res, await reportService.exportClassJournal(opts(req)), `test-jurnali${gradeSuffix(req.query)}`)
+  )
 );
 
 router.get(
@@ -190,9 +229,10 @@ router.get(
   '/students/:id/export',
   idParam,
   commonQuery,
+  formatQuery,
   validate,
   asyncHandler(async (req, res) =>
-    sendPdf(res, await reportService.exportStudentPdf(req.params.id, opts(req)), 'oquvchi-hisoboti')
+    sendFile(res, await reportService.exportStudent(req.params.id, opts(req)), 'oquvchi-hisoboti')
   )
 );
 
@@ -209,8 +249,9 @@ router.get(
 router.get(
   '/teachers/export',
   commonQuery,
+  formatQuery,
   validate,
-  asyncHandler(async (req, res) => sendPdf(res, await reportService.exportTeachersPdf(opts(req)), 'oqituvchilar'))
+  asyncHandler(async (req, res) => sendFile(res, await reportService.exportTeachers(opts(req)), 'oqituvchilar'))
 );
 
 router.get(
@@ -228,9 +269,10 @@ router.get(
   '/teachers/:id/export',
   idParam,
   commonQuery,
+  formatQuery,
   validate,
   asyncHandler(async (req, res) =>
-    sendPdf(res, await reportService.exportTeacherPdf(req.params.id, opts(req)), 'oqituvchi-hisoboti')
+    sendFile(res, await reportService.exportTeacher(req.params.id, opts(req)), 'oqituvchi-hisoboti')
   )
 );
 

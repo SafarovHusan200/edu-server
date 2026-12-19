@@ -26,13 +26,16 @@ const PAD_Y = 4;
  * @param {object} opts
  * @param {string} opts.title
  * @param {string} [opts.subtitle]
- * @param {{ key: string, label: string, width: number, align?: 'left'|'right'|'center' }[]} opts.columns
+ * @param {{ key: string, label: string, width: number, align?: 'left'|'right'|'center' }[]} [opts.columns]
  *   width — nisbiy og'irlik, sahifa kengligiga moslab taqsimlanadi
- * @param {Record<string, unknown>[]} opts.rows
+ * @param {Record<string, unknown>[]} [opts.rows]
+ * @param {{ heading?: string, note?: string, columns: object[], rows: object[] }[]} [opts.sections]
+ *   bir nechta jadval (masalan, keng jadval bo'laklari): har biri yangi sahifadan, o'z sarlavhasi bilan.
+ *   Berilmasa — columns/rows'dan bitta jadval.
  * @param {'portrait'|'landscape'} [opts.layout]
  * @returns {Promise<Buffer>}
  */
-const renderTablePdf = ({ title, subtitle, columns, rows, layout = 'landscape' }) =>
+const renderTablePdf = ({ title, subtitle, columns, rows, sections, layout = 'landscape' }) =>
   new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', layout, margin: 36, bufferPages: true, info: { Title: title } });
     const chunks = [];
@@ -46,40 +49,57 @@ const renderTablePdf = ({ title, subtitle, columns, rows, layout = 'landscape' }
     const left = doc.page.margins.left;
     const tableWidth = doc.page.width - left - doc.page.margins.right;
     const bottom = () => doc.page.height - doc.page.margins.bottom - 14; // pastda sahifa raqami uchun joy
-    const totalWeight = columns.reduce((s, c) => s + c.width, 0);
-    const widths = columns.map((c) => (c.width / totalWeight) * tableWidth);
 
     const cellText = (row, col) => {
       const v = row[col.key];
       return v === null || v === undefined || v === '' ? '' : String(v);
     };
 
-    const rowHeight = (texts, font) => {
-      doc.font(font).fontSize(FONT_SIZE);
-      const h = Math.max(
-        ...texts.map((t, i) => doc.heightOfString(t || ' ', { width: widths[i] - PAD_X * 2 }))
-      );
-      return h + PAD_Y * 2;
-    };
+    // Bitta jadval: sahifaga sig'maganda keyingi sahifada sarlavha qatori takrorlanadi
+    const drawTable = (cols, tableRows, startY) => {
+      const totalWeight = cols.reduce((s, c) => s + c.width, 0);
+      const widths = cols.map((c) => (c.width / totalWeight) * tableWidth);
 
-    const drawRow = (texts, y, { font, color, fill }) => {
-      const h = rowHeight(texts, font);
-      if (fill) doc.rect(left, y, tableWidth, h).fill(fill);
-      let x = left;
-      doc.font(font).fontSize(FONT_SIZE).fillColor(color);
-      texts.forEach((t, i) => {
-        doc.text(t, x + PAD_X, y + PAD_Y, {
-          width: widths[i] - PAD_X * 2,
-          align: columns[i].align ?? 'left',
-          lineBreak: true,
+      const rowHeight = (texts, font) => {
+        doc.font(font).fontSize(FONT_SIZE);
+        const h = Math.max(
+          ...texts.map((t, i) => doc.heightOfString(t || ' ', { width: widths[i] - PAD_X * 2 }))
+        );
+        return h + PAD_Y * 2;
+      };
+
+      const drawRow = (texts, y, { font, color, fill }) => {
+        const h = rowHeight(texts, font);
+        if (fill) doc.rect(left, y, tableWidth, h).fill(fill);
+        let x = left;
+        doc.font(font).fontSize(FONT_SIZE).fillColor(color);
+        texts.forEach((t, i) => {
+          doc.text(t, x + PAD_X, y + PAD_Y, {
+            width: widths[i] - PAD_X * 2,
+            align: cols[i].align ?? 'left',
+            lineBreak: true,
+          });
+          x += widths[i];
         });
-        x += widths[i];
-      });
-      return h;
-    };
+        return h;
+      };
 
-    const header = columns.map((c) => c.label);
-    const drawHeader = (y) => y + drawRow(header, y, { font: 'bold', color: COLORS.headText, fill: COLORS.headBg });
+      const header = cols.map((c) => c.label);
+      const drawHeader = (y) => y + drawRow(header, y, { font: 'bold', color: COLORS.headText, fill: COLORS.headBg });
+
+      let y = drawHeader(startY);
+      tableRows.forEach((row, index) => {
+        const texts = cols.map((c) => cellText(row, c));
+        const h = rowHeight(texts, 'regular');
+        if (y + h > bottom()) {
+          doc.addPage();
+          y = drawHeader(doc.page.margins.top);
+        }
+        drawRow(texts, y, { font: 'regular', color: COLORS.text, fill: index % 2 === 1 ? COLORS.zebra : null });
+        doc.moveTo(left, y + h).lineTo(left + tableWidth, y + h).lineWidth(0.5).strokeColor(COLORS.border).stroke();
+        y += h;
+      });
+    };
 
     // Sarlavha
     doc.font('bold').fontSize(15).fillColor(COLORS.text).text(title, left, doc.page.margins.top, { width: tableWidth });
@@ -87,18 +107,20 @@ const renderTablePdf = ({ title, subtitle, columns, rows, layout = 'landscape' }
       doc.moveDown(0.2).font('regular').fontSize(9).fillColor(COLORS.muted).text(subtitle, { width: tableWidth });
     }
 
-    let y = drawHeader(doc.y + 10);
-
-    rows.forEach((row, index) => {
-      const texts = columns.map((c) => cellText(row, c));
-      const h = rowHeight(texts, 'regular');
-      if (y + h > bottom()) {
-        doc.addPage();
-        y = drawHeader(doc.page.margins.top);
+    (sections ?? [{ columns, rows }]).forEach((section, i) => {
+      if (i > 0) doc.addPage();
+      const top = i > 0 ? doc.page.margins.top : doc.y + 10;
+      if (section.heading) {
+        doc.font('bold').fontSize(11).fillColor(COLORS.text).text(section.heading, left, top, { width: tableWidth });
       }
-      drawRow(texts, y, { font: 'regular', color: COLORS.text, fill: index % 2 === 1 ? COLORS.zebra : null });
-      doc.moveTo(left, y + h).lineTo(left + tableWidth, y + h).lineWidth(0.5).strokeColor(COLORS.border).stroke();
-      y += h;
+      if (section.note) {
+        doc
+          .font('regular')
+          .fontSize(8.5)
+          .fillColor(COLORS.muted)
+          .text(section.note, left, section.heading ? doc.y + 2 : top, { width: tableWidth });
+      }
+      drawTable(section.columns, section.rows, section.heading || section.note ? doc.y + 6 : top);
     });
 
     // Sahifa raqamlari: "1 / 3"
