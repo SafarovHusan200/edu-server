@@ -762,11 +762,12 @@ const exportClassJournal = async ({ gradeNumber, gradeLetter, days, format, quiz
           pdfWidth: testWidth.get(q),
           type: 'percent',
           numFmt: '0%',
+          align: 'center',
           // Katakda — ball, jami qatorida — foiz (sahifadagidek)
           pdfText: (v, row) => (row.$style ? roundedPercent(v) : rounded(v)),
           color: scoreColor,
         })),
-        { key: 'taken', label: 'Testlar', width: 6, pdfWidth: JOURNAL_PDF.taken, type: 'int' },
+        { key: 'taken', label: 'Testlar', width: 6, pdfWidth: JOURNAL_PDF.taken, type: 'int', align: 'center' },
         {
           key: 'avg',
           label: 'Umumiy ball',
@@ -774,6 +775,7 @@ const exportClassJournal = async ({ gradeNumber, gradeLetter, days, format, quiz
           pdfWidth: JOURNAL_PDF.avg,
           type: 'percent',
           numFmt: '0%',
+          align: 'center',
           pdfText: roundedPercent,
           color: scoreColor,
         },

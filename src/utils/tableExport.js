@@ -160,13 +160,18 @@ const renderXlsx = async ({ title, subtitle, columns: allColumns, rows, sheetNam
     if (c.type === 'percent') column.numFmt = '0.0%';
     if (c.type === 'int') column.numFmt = '#,##0';
     if (c.numFmt) column.numFmt = c.numFmt;
-    if (c.align === 'right' || c.type === 'int' || c.type === 'percent') {
+    if (c.align === 'center') {
+      column.alignment = { horizontal: 'center' };
+    } else if (c.align === 'right' || c.type === 'int' || c.type === 'percent') {
       column.alignment = { horizontal: 'right' };
     }
   });
   // Sarlavha va izoh qatorlari ustun formatini olmasin
   for (let r = 1; r < headerRow; r++) sheet.getRow(r).alignment = { horizontal: 'left' };
   header.alignment = { vertical: 'middle', wrapText: true };
+  columns.forEach((c, i) => {
+    if (c.align === 'center') header.getCell(i + 1).alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+  });
 
   sheet.views = [{ state: 'frozen', ySplit: headerRow, xSplit: columns[0]?.key === 'no' ? 2 : 1 }];
   if (rows.length) {
