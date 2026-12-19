@@ -580,7 +580,7 @@ const JOURNAL_PDF_CHUNK = 12;
 
 // Sinf test jurnali: qatorlar — o'quvchilar, ustunlar — davr ichida topshirilgan testlar,
 // katakda o'quvchining shu testdagi eng yaxshi natijasi. Oxirgi qator — sinf o'rtachasi.
-const exportClassJournal = async ({ gradeNumber, gradeLetter, days, format }) => {
+const buildClassJournal = async ({ gradeNumber, gradeLetter, days }) => {
   const p = period(days);
   const users = await User.find({ role: 'student', ...gradeFilter({ gradeNumber, gradeLetter }) })
     .select('name phone grade')
@@ -636,6 +636,32 @@ const exportClassJournal = async ({ gradeNumber, gradeLetter, days, format }) =>
   if (users.length) rows.push(summary);
 
   const quizTitle = (q) => quizzes.get(q)?.title ?? "O'chirilgan test";
+  return { p, users, rows, summary, quizIds, allQuizIds, quizTitle };
+};
+
+// Sinf test jurnali — sahifada ko'rsatish uchun (JSON)
+const getClassJournal = async ({ gradeNumber, gradeLetter, days }) => {
+  const j = await buildClassJournal({ gradeNumber, gradeLetter, days });
+  const quizKeys = j.quizIds.map((q) => `q${q}`);
+  const pick = (r) => Object.fromEntries(quizKeys.filter((k) => r[k] !== undefined).map((k) => [k.slice(1), r[k]]));
+  return {
+    days: j.p.days,
+    totalQuizzes: j.allQuizIds.length,
+    quizzes: j.quizIds.map((q) => ({ _id: q, title: j.quizTitle(q) })),
+    students: j.users.map((u, i) => ({
+      _id: u._id,
+      name: u.name,
+      grade: u.grade,
+      scores: pick(j.rows[i]),
+      taken: j.rows[i].taken,
+      avg: j.rows[i].avg,
+    })),
+    average: j.users.length ? { scores: pick(j.summary), avg: j.summary.avg } : null,
+  };
+};
+
+const exportClassJournal = async ({ gradeNumber, gradeLetter, days, format }) => {
+  const { p, users, rows, quizIds, allQuizIds, quizTitle } = await buildClassJournal({ gradeNumber, gradeLetter, days });
   const hidden = allQuizIds.length - quizIds.length;
 
   // PDF: testlar teng bo'laklarga (har birida 12 tagacha), "Testlar" va "O'rtacha" — oxirgisida
@@ -850,6 +876,7 @@ module.exports = {
   exportOverview,
   exportStudents,
   exportClassJournal,
+  getClassJournal,
   exportStudent,
   exportTeachers,
   exportTeacher,

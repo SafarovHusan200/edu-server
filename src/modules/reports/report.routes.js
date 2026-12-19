@@ -104,6 +104,15 @@ const gradeSuffix = ({ gradeNumber, gradeLetter }) => (gradeNumber ? `-${gradeNu
  *     responses:
  *       200: { description: PDF yoki XLSX }
  *
+ * /reports/classes/journal:
+ *   get:
+ *     summary: "Sinf test jurnali — sahifada ko'rsatish uchun"
+ *     tags: [Reports]
+ *     description: gradeNumber majburiy. Export bilan bir xil ma'lumot, oxirgi 100 tagacha test.
+ *     responses:
+ *       200: { description: "data: { journal: { quizzes[], students[{ scores, taken, avg }], average, totalQuizzes, days } }" }
+ *       422: { description: Sinf tanlanmagan }
+ *
  * /reports/classes/journal/export:
  *   get:
  *     summary: "Sinf test jurnali: o'quvchi × test, katakda eng yaxshi natija — PDF yoki Excel"
@@ -201,6 +210,17 @@ router.get(
   asyncHandler(async (req, res) =>
     sendFile(res, await reportService.exportStudents(opts(req)), `oquvchilar${gradeSuffix(req.query)}`)
   )
+);
+
+router.get(
+  '/classes/journal',
+  query('gradeNumber').notEmpty().withMessage('Sinfni tanlang'),
+  commonQuery,
+  validate,
+  asyncHandler(async (req, res) => {
+    const journal = await reportService.getClassJournal(opts(req));
+    res.status(200).json(new ApiResponse(200, 'Sinf test jurnali', { journal }));
+  })
 );
 
 router.get(

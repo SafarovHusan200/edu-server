@@ -231,8 +231,23 @@ describe('GET /reports', () => {
     // Sinf o'rtachasi — eng yaxshi natijalar o'rtachasi: (90 + 40) / 2
     expect(rowOf("Sinf o'rtachasi")[3]).toBeCloseTo(0.65);
 
+    // Sahifa uchun JSON — o'sha ma'lumot
+    const json = await request(app)
+      .get('/api/v1/reports/classes/journal?gradeNumber=5&gradeLetter=A')
+      .set(auth(token));
+    expect(json.status).toBe(200);
+    const { journal } = json.body.data;
+    expect(journal.quizzes).toEqual([{ _id: String(quiz._id), title: 'Matematika' }]);
+    const studentOf = (name) => journal.students.find((s) => s.name === name);
+    expect(studentOf(ali.name)).toMatchObject({ scores: { [quiz._id]: 90 }, taken: 1, avg: 90 });
+    expect(studentOf(vali.name)).toMatchObject({ scores: { [quiz._id]: 40 }, taken: 1, avg: 40 });
+    expect(journal.average.scores[quiz._id]).toBeCloseTo(65);
+    expect(journal.average.avg).toBeCloseTo(65);
+
     const noGrade = await request(app).get('/api/v1/reports/classes/journal/export').set(auth(token));
     expect(noGrade.status).toBe(422);
+    const noGradeJson = await request(app).get('/api/v1/reports/classes/journal').set(auth(token));
+    expect(noGradeJson.status).toBe(422);
   });
 
   test("test jurnali: 12 tadan ko'p test — Excel'da hammasi, PDF bir nechta jadvalga bo'linadi", async () => {
