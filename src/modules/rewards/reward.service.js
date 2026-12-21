@@ -436,23 +436,26 @@ const exportRedemptionsPdf = async ({ status, search }) => {
     mark: '',
   }));
 
+  // Kitob (portrait) sahifa: kengliklar pt'da — telefon raqami va sarlavhalar bir qatorga sig'adi,
+  // qolgan joy rasmli sovg'alar ustuniga
   const columns = [
-    { key: 'no', label: '#', width: 3, align: 'right' },
-    { key: 'student', label: "O'quvchi", width: 16 },
-    { key: 'grade', label: 'Sinf', width: 4 },
-    { key: 'phone', label: 'Telefon', width: 9 },
-    { key: 'rewards', label: "Sovg'alar", width: 26, type: 'items' },
-    { key: 'count', label: 'Soni', width: 4, align: 'right' },
-    { key: 'diamonds', label: 'Olmos', width: 6, align: 'right' },
+    { key: 'no', label: '#', width: 20, align: 'right' },
+    { key: 'student', label: "O'quvchi", width: 115 },
+    { key: 'grade', label: 'Sinf', width: 32 },
+    { key: 'phone', label: 'Telefon', width: 76 },
+    { key: 'rewards', label: "Sovg'alar", width: 155, type: 'items' },
+    { key: 'count', label: 'Soni', width: 32, align: 'right' },
+    { key: 'diamonds', label: 'Olmos', width: 42, align: 'right' },
   ];
   // Marosimda topshirilganini qo'lda belgilash uchun bo'sh ustun
-  if (forCeremony) columns.push({ key: 'mark', label: 'Berildi ✓', width: 7 });
+  if (forCeremony) columns.push({ key: 'mark', label: 'Berildi ✓', width: 52 });
 
   return renderTablePdf({
     title: `Mukofot so'rovlari — ${exportTitle(status)}`,
     subtitle,
     columns,
     rows,
+    layout: 'portrait',
   });
 };
 
