@@ -115,6 +115,29 @@ router.get('/my', authenticate, quizController.getQuizzesMy);
 
 /**
  * @swagger
+ * /quizzes/activation-usage:
+ *   get:
+ *     summary: Joriy haftada faollashtirilgan yangi testlar va limit
+ *     tags: [Quizzes]
+ *     description: >
+ *       Ruxsat: teacher, admin, superadmin. Standart tarifda haftasiga `limit` ta yangi test
+ *       faollashtiriladi; premium va admin uchun `unlimited: true`, `remaining: null`. Hisob
+ *       `resetsAt`da (dushanba 00:00, Toshkent) yangilanadi. Bitta test bir marta sanaladi.
+ *       Limit tugasa PATCH /quizzes/{id} (isActive: true) 403, `code: PREMIUM_REQUIRED` qaytaradi.
+ *     responses:
+ *       200: { description: "data: { usage: { unlimited, limit, used, remaining, resetsAt } }" }
+ *       401: { $ref: '#/components/responses/Unauthorized' }
+ *       403: { $ref: '#/components/responses/Forbidden' }
+ */
+router.get(
+  '/activation-usage',
+  authenticate,
+  authorize('teacher', 'admin', 'superadmin'),
+  quizController.getActivationUsage
+);
+
+/**
+ * @swagger
  * /quizzes/pending-reviews:
  *   get:
  *     summary: Ochiq savolli, hali tekshirilmagan urinishlar navbati

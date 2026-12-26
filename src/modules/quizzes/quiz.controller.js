@@ -1,6 +1,7 @@
 // src/modules/quizzes/quiz.controller.js
 
 const quizService = require('./quiz.service');
+const quizActivation = require('./quizActivation.service');
 const asyncHandler = require('../../utils/asyncHandler');
 const ApiResponse = require('../../utils/ApiResponse');
 
@@ -152,7 +153,15 @@ const deleteQuestion = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, "Savol o'chirildi"));
 });
 
+// GET /api/v1/quizzes/activation-usage
+const getActivationUsage = asyncHandler(async (req, res) => {
+  const usage = await quizActivation.getActivationUsage(req.user);
+
+  res.status(200).json(new ApiResponse(200, 'Testlarni faollashtirish limiti', { usage }));
+});
+
 module.exports = {
+  getActivationUsage,
   createQuiz,
   getQuizzes,
   getQuizzesMy,

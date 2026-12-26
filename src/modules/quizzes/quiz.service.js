@@ -14,6 +14,7 @@ const {
   MIN_QUESTIONS_MIDDLE,
   MIN_QUESTIONS_SENIOR,
 } = require('../../config/quizRules');
+const quizActivation = require('./quizActivation.service');
 const questionModel = require('../questions/question.model');
 
 // Standart tarifdagi o'qituvchining testlarida studentlar faqat 1 marta urina oladi —
@@ -433,7 +434,16 @@ const updateQuiz = async (quizId, userId, rawUpdate) => {
     }
   }
 
+  // isActive form/JSON'dan satr bo'lib kelishi ham mumkin — modeldagi kabi boolean'ga o'giriladi
+  const nextActive =
+    updateData.isActive === undefined ? quiz.isActive : [true, 'true', 1, '1', 'yes'].includes(updateData.isActive);
+  const activating = nextActive && !quiz.isActive;
+  // Standart tarif: haftasiga cheklangan sondagi yangi test (403 PREMIUM_REQUIRED)
+  if (activating) await quizActivation.assertCanActivate(quiz);
+
   const updated = await Quiz.findByIdAndUpdate(quizId, updateData, { returnDocument: 'after', runValidators: true });
+  if (activating) await quizActivation.recordActivation(quiz);
+  else if (quiz.isActive && !nextActive) await quizActivation.recordLegacy(quiz);
   return updated;
 };
 
