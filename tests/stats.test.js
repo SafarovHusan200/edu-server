@@ -111,6 +111,110 @@ describe('Stats', () => {
     expect(stats.quizzes.totalAttempts).toBe(1);
   });
 
+  describe('GET /stats/teacher/quizzes', () => {
+    const DAY = 86400000;
+    // Toshkent kalendari bo'yicha n kun oldingi kunning berilgan soati
+    const tashkentTime = (daysAgo, time = '00:00:00') => {
+      const date = new Date(Date.now() + 5 * 3600000 - daysAgo * DAY).toISOString().slice(0, 10);
+      return new Date(`${date}T${time}+05:00`);
+    };
+    const createQuiz = (teacher, title) =>
+      Quiz.create({
+        title,
+        targetType: 'standalone',
+        createdBy: teacher._id,
+        timeLimit: 20,
+        targetGrades: [{ number: 5, letter: null }],
+      });
+    const get = (token, qs = '') =>
+      request(app).get(`/api/v1/stats/teacher/quizzes${qs}`).set('Authorization', `Bearer ${token}`);
+
+    const setup = async () => {
+      const { user: teacher, token } = await createUser({ role: 'teacher' });
+      const { user: other } = await createUser({ role: 'teacher' });
+      const { user: student } = await createUser({ role: 'student' });
+      const [a, b, foreign] = await Promise.all([
+        createQuiz(teacher, 'A'),
+        createQuiz(teacher, 'B'),
+        createQuiz(other, 'Begona'),
+      ]);
+      let attemptNumber = 0;
+      const attempt = (quiz, scorePercent, submittedAt, status = 'reviewed') =>
+        QuizAttempt.create({
+          quiz: quiz._id,
+          student: student._id,
+          attemptNumber: (attemptNumber += 1),
+          status,
+          scorePercent,
+          passed: scorePercent >= 60,
+          submittedAt,
+        });
+      return { token, a, b, foreign, attempt };
+    };
+
+    test("davr, oldingi davr va testlar kesimini to'g'ri ajratadi", async () => {
+      const { token, a, b, foreign, attempt } = await setup();
+      await attempt(a, 90, tashkentTime(0));
+      await attempt(a, 40, tashkentTime(0), 'submitted');
+      await attempt(b, 80, tashkentTime(6)); // davrning birinchi lahzasi
+      await attempt(b, 20, tashkentTime(7, '23:59:59')); // oldingi davrning oxiri
+      await attempt(b, 60, tashkentTime(13)); // oldingi davrning boshi
+      await attempt(b, 100, tashkentTime(14, '23:59:59')); // ikkalasidan ham tashqarida
+      await attempt(a, 0, tashkentTime(0), 'expired');
+      await attempt(foreign, 0, tashkentTime(0));
+
+      const res = await get(token, '?days=7');
+      expect(res.status).toBe(200);
+      const { trends } = res.body.data;
+
+      expect(trends.bucket).toBe('day');
+      expect(trends.summary).toEqual({ attempts: 3, avgScore: 70, passRate: 67 });
+      expect(trends.previous).toEqual({ attempts: 2, avgScore: 40, passRate: 50 });
+      expect(trends.timeline).toHaveLength(7);
+      expect(trends.timeline[0]).toMatchObject({ attempts: 1, avgScore: 80, passRate: 100 });
+      expect(trends.timeline[1]).toMatchObject({ attempts: 0, avgScore: null, passRate: null });
+      expect(trends.timeline[6]).toMatchObject({ attempts: 2, avgScore: 65, passRate: 50 });
+      expect(trends.quizzes).toHaveLength(2);
+      expect(trends.quizzes).toEqual(
+        expect.arrayContaining([
+          { quiz: a._id.toString(), attempts: 2, avgScore: 65, passRate: 50 },
+          { quiz: b._id.toString(), attempts: 1, avgScore: 80, passRate: 100 },
+        ])
+      );
+    });
+
+    test('90 kun haftalarga uzilishsiz va takrorsiz bo\'linadi', async () => {
+      const { token, a, attempt } = await setup();
+      await attempt(a, 50, tashkentTime(89));
+      await attempt(a, 70, tashkentTime(6));
+      await attempt(a, 90, tashkentTime(7));
+
+      const { trends } = (await get(token, '?days=90')).body.data;
+      expect(trends.bucket).toBe('week');
+      expect(trends.timeline).toHaveLength(13);
+      trends.timeline.slice(1).forEach((row, i) => {
+        expect(Date.parse(row.from) - Date.parse(trends.timeline[i].to)).toBe(DAY);
+      });
+      expect(trends.timeline[0].avgScore).toBe(50);
+      expect(trends.timeline[11].avgScore).toBe(90);
+      expect(trends.timeline[12].avgScore).toBe(70);
+      expect(trends.summary.attempts).toBe(3);
+    });
+
+    test("standart 30 kun; bo'sh natija null; noto'g'ri davr 422; o'quvchiga 403", async () => {
+      const { token } = await createUser({ role: 'teacher' });
+      const { trends } = (await get(token)).body.data;
+      expect(trends.days).toBe(30);
+      expect(trends.timeline).toHaveLength(30);
+      expect(trends.summary).toEqual({ attempts: 0, avgScore: null, passRate: null });
+      expect(trends.quizzes).toEqual([]);
+
+      expect((await get(token, '?days=5')).status).toBe(422);
+      const { token: studentToken } = await createUser({ role: 'student' });
+      expect((await get(studentToken)).status).toBe(403);
+    });
+  });
+
   test('GET /stats/top-teachers kontent soniga qarab saralaydi', async () => {
     // Faolroq teacher: 1 kurs (setupCourseWithData) + 1 dars + 1 kitob
     const { teacher: activeTeacher, teacherToken, course } = await setupCourseWithData();

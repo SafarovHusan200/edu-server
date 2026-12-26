@@ -520,6 +520,7 @@ Namuna (CSS + JS):
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | /stats/teacher | teacher, admin, superadmin | O'z dashboard statistikam |
+| GET | /stats/teacher/quizzes?days=7\|30\|90 | teacher, admin, superadmin | Testlarim natijasi davr bo'yicha (grafik, oldingi davr, testlar kesimi) |
 | GET | /stats/top-teachers | login | Eng faol o'qituvchilar reytingi |
 
 ### Daily Spin (`/daily-spin`) — **2026-11-02'da savol-javob mexanizmi qo'shildi**

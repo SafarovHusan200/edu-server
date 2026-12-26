@@ -11,6 +11,14 @@ const getTeacherStats = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse(200, 'Umumiy statistika', { stats }));
 });
 
+// GET /api/v1/stats/teacher/quizzes?days=30
+const getTeacherQuizTrends = asyncHandler(async (req, res) => {
+  const days = Number(req.query.days) || 30;
+  const trends = await statsService.getTeacherQuizTrends(req.user.id, days);
+
+  res.status(200).json(new ApiResponse(200, "Testlar natijasi davr bo'yicha", { trends }));
+});
+
 // GET /api/v1/stats/top-teachers
 const getTopTeachers = asyncHandler(async (req, res) => {
   const { page, limit } = req.query;
@@ -58,5 +66,6 @@ module.exports = {
   getAdminStats,
   getMonthlyPayments,
   getDailyPayments,
+  getTeacherQuizTrends,
   getStudentStats,
 };

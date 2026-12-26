@@ -1,11 +1,14 @@
 // src/modules/stats/stats.routes.js
 
 const express = require('express');
+const { query } = require('express-validator');
 const router = express.Router();
 
 const statsController = require('./stats.controller');
 const authenticate = require('../../middleware/authenticate');
 const authorize = require('../../middleware/authorize');
+const validate = require('../../middleware/validate');
+const { TEACHER_QUIZ_PERIODS } = require('./stats.service');
 
 /**
  * @swagger
@@ -29,6 +32,37 @@ router.get(
   authenticate,
   authorize('teacher', 'admin', 'superadmin'),
   statsController.getTeacherStats
+);
+
+/**
+ * @swagger
+ * /stats/teacher/quizzes:
+ *   get:
+ *     summary: O'qituvchi testlarining natijalari davr bo'yicha (grafik va testlar kesimi)
+ *     tags: [Stats]
+ *     description: >
+ *       Ruxsat: teacher, admin, superadmin (faqat o'z testlari). Kunlar Asia/Tashkent bo'yicha,
+ *       bugun ham kiradi. 7 va 30 kun — kunlik, 90 kun — haftalik nuqtalar. previous — undan
+ *       oldingi xuddi shuncha kun. Urinish bo'lmasa avgScore va passRate null.
+ *     parameters:
+ *       - { name: days, in: query, schema: { type: integer, enum: [7, 30, 90], default: 30 } }
+ *     responses:
+ *       200: { description: "data: { trends: { days, bucket, summary, previous, timeline[{ from, to, attempts, avgScore, passRate }], quizzes[{ quiz, attempts, avgScore, passRate }] } }" }
+ *       401: { $ref: '#/components/responses/Unauthorized' }
+ *       403: { $ref: '#/components/responses/Forbidden' }
+ *       422: { description: "days noto'g'ri" }
+ */
+// GET /api/v1/stats/teacher/quizzes
+router.get(
+  '/teacher/quizzes',
+  authenticate,
+  authorize('teacher', 'admin', 'superadmin'),
+  query('days')
+    .optional()
+    .isIn(TEACHER_QUIZ_PERIODS.map(String))
+    .withMessage(`days: ${TEACHER_QUIZ_PERIODS.join(', ')}`),
+  validate,
+  statsController.getTeacherQuizTrends
 );
 
 /**

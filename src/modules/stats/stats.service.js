@@ -309,6 +309,93 @@ const getMonthlyPayments = async ({ months } = {}) =>
 const getDailyPayments = async ({ days } = {}) =>
   getPaymentsTimeline('day', Math.min(Math.max(parseInt(days, 10) || 30, 1), 90));
 
+// GET /stats/teacher/quizzes?days=30 — o'qituvchi testlarining davr bo'yicha natijalari:
+// jamlanma, undan oldingi xuddi shunday davr, grafik nuqtalari va har bir test kesimi.
+// Qoida getTeacherStats bilan bir xil: faqat topshirilgan urinishlar; kun — submittedAt,
+// Toshkent kalendari bo'yicha. Davr bugunni ham o'z ichiga oladi.
+const TEACHER_QUIZ_PERIODS = [7, 30, 90];
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const emptyTally = () => ({ attempts: 0, scoreSum: 0, passed: 0 });
+const addToTally = (tally, row) => {
+  tally.attempts += row.attempts;
+  tally.scoreSum += row.scoreSum;
+  tally.passed += row.passed;
+};
+// Urinish bo'lmasa null: "0%" bilan "ma'lumot yo'q" farqlanishi kerak
+const tallyResult = ({ attempts, scoreSum, passed }) => ({
+  attempts,
+  avgScore: attempts ? Math.round(scoreSum / attempts) : null,
+  passRate: attempts ? Math.round((passed / attempts) * 100) : null,
+});
+
+const getTeacherQuizTrends = async (teacherId, days) => {
+  // "Toshkent vaqti UTC sifatida" ko'rinishidagi bugungi kun boshi
+  const today = Math.floor((Date.now() + TASHKENT_OFFSET_MS) / DAY_MS) * DAY_MS;
+  const start = today - (days - 1) * DAY_MS;
+  const previousStart = start - days * DAY_MS;
+  const keyOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+  const quizIds = await Quiz.find({ createdBy: teacherId }).distinct('_id');
+  const rows = await QuizAttempt.aggregate([
+    {
+      $match: {
+        quiz: { $in: quizIds },
+        status: { $in: ['submitted', 'reviewed'] },
+        submittedAt: { $gte: new Date(previousStart - TASHKENT_OFFSET_MS) },
+      },
+    },
+    {
+      $group: {
+        _id: {
+          quiz: '$quiz',
+          date: { $dateToString: { format: '%Y-%m-%d', date: '$submittedAt', timezone: '+05:00' } },
+        },
+        attempts: { $sum: 1 },
+        scoreSum: { $sum: '$scorePercent' },
+        passed: { $sum: { $cond: ['$passed', 1, 0] } },
+      },
+    },
+  ]);
+
+  // 90 kun haftalarga bo'linadi (oxirgisi bugun tugaydi, birinchisi qisqaroq bo'lishi mumkin)
+  const bucket = days > 30 ? 'week' : 'day';
+  const size = bucket === 'week' ? 7 : 1;
+  const buckets = [];
+  for (let end = today; end >= start; end -= size * DAY_MS) {
+    const from = Math.max(start, end - (size - 1) * DAY_MS);
+    buckets.unshift({ from, to: end, tally: emptyTally() });
+  }
+
+  const summary = emptyTally();
+  const previous = emptyTally();
+  const byQuiz = new Map();
+  rows.forEach((row) => {
+    const day = Date.parse(`${row._id.date}T00:00:00Z`);
+    if (day < start) {
+      addToTally(previous, row);
+      return;
+    }
+    const target = buckets.find((b) => day >= b.from && day <= b.to);
+    if (!target) return;
+    addToTally(target.tally, row);
+    addToTally(summary, row);
+    const quizKey = row._id.quiz.toString();
+    if (!byQuiz.has(quizKey)) byQuiz.set(quizKey, emptyTally());
+    addToTally(byQuiz.get(quizKey), row);
+  });
+
+  return {
+    days,
+    bucket,
+    summary: tallyResult(summary),
+    previous: tallyResult(previous),
+    timeline: buckets.map((b) => ({ from: keyOf(b.from), to: keyOf(b.to), ...tallyResult(b.tally) })),
+    // Faqat shu davrda ishlangan testlar
+    quizzes: [...byQuiz].map(([quiz, tally]) => ({ quiz, ...tallyResult(tally) })),
+  };
+};
+
 // Studentning sinfiga mos, hozir ochiq (isActive + availableFrom/Until) va urinishi
 // qolgan testlar soni. Oraliq va maxAttempts har bir targetGrades yozuvida alohida
 // bo'lishi mumkin, shuning uchun nomzodlar DB'da sinf bo'yicha filtrlanib, qolgani
@@ -365,5 +452,7 @@ module.exports = {
   getAdminStats,
   getMonthlyPayments,
   getDailyPayments,
+  TEACHER_QUIZ_PERIODS,
+  getTeacherQuizTrends,
   getStudentStats,
 };
