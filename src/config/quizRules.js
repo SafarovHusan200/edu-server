@@ -10,5 +10,5 @@ module.exports = {
   MIN_QUESTIONS_SENIOR: 25, // 9-11-sinflar uchun
 
   // Standart tarifda haftasiga nechta YANGI testni faollashtirish mumkin (premium — cheklovsiz)
-  STANDARD_WEEKLY_QUIZ_ACTIVATIONS: 1,
+  STANDARD_WEEKLY_QUIZ_ACTIVATIONS: 2,
 };

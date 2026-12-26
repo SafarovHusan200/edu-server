@@ -1,4 +1,4 @@
-// Standart o'qituvchi haftasiga 1 ta YANGI testni faollashtiradi; premium va admin cheklovsiz
+// Standart o'qituvchi haftasiga 2 ta YANGI testni faollashtiradi; premium va admin cheklovsiz
 
 const request = require('supertest');
 const app = require('../src/app');
@@ -41,13 +41,15 @@ const getUsage = async (token) =>
   (await request(app).get('/api/v1/quizzes/activation-usage').set(auth(token))).body.data.usage;
 
 describe('Testlarni faollashtirish haftalik limiti', () => {
-  test("ikkinchi yangi test 403 PREMIUM_REQUIRED, qoralama bo'lib qoladi", async () => {
+  test("uchinchi yangi test 403 PREMIUM_REQUIRED, qoralama bo'lib qoladi", async () => {
     const { user, token } = await createUser({ role: 'teacher' });
-    const [a, b] = [await createReadyQuiz(user), await createReadyQuiz(user)];
+    const b = await createReadyQuiz(user);
 
-    expect(await getUsage(token)).toMatchObject({ unlimited: false, limit: 1, used: 0, remaining: 1 });
-    expect((await setActive(token, a)).status).toBe(200);
-    expect(await getUsage(token)).toMatchObject({ used: 1, remaining: 0 });
+    expect(await getUsage(token)).toMatchObject({ unlimited: false, limit: 2, used: 0, remaining: 2 });
+    expect((await setActive(token, await createReadyQuiz(user))).status).toBe(200);
+    expect(await getUsage(token)).toMatchObject({ used: 1, remaining: 1 });
+    expect((await setActive(token, await createReadyQuiz(user))).status).toBe(200);
+    expect(await getUsage(token)).toMatchObject({ used: 2, remaining: 0 });
 
     const blocked = await setActive(token, b);
     expect(blocked.status).toBe(403);
@@ -69,6 +71,7 @@ describe('Testlarni faollashtirish haftalik limiti', () => {
     expect((await setActive(token, a)).status).toBe(200);
     expect((await getUsage(token)).used).toBe(1);
 
+    await setActive(token, await createReadyQuiz(user));
     await request(app).delete(`/api/v1/quizzes/${a._id}`).set(auth(token));
     expect((await setActive(token, b)).status).toBe(403);
   });
@@ -93,10 +96,12 @@ describe('Testlarni faollashtirish haftalik limiti', () => {
     expect((await setActive(token, await createReadyQuiz(user))).status).toBe(200);
   });
 
-  test("yangi haftada yana 1 ta ochiladi; boshqa o'qituvchiga ta'sir qilmaydi", async () => {
+  test("yangi haftada limit yangilanadi; boshqa o'qituvchiga ta'sir qilmaydi", async () => {
     const { user, token } = await createUser({ role: 'teacher' });
     const other = await createUser({ role: 'teacher' });
     await setActive(token, await createReadyQuiz(user));
+    await setActive(token, await createReadyQuiz(user));
+    expect((await setActive(token, await createReadyQuiz(user))).status).toBe(403);
     expect((await setActive(other.token, await createReadyQuiz(other.user))).status).toBe(200);
 
     const lastWeek = currentWeek(Date.now() - 7 * 86400000).key;
@@ -105,15 +110,16 @@ describe('Testlarni faollashtirish haftalik limiti', () => {
   });
 
   test("premium va admin cheklovsiz, muddati o'tgan premium cheklangan", async () => {
-    const activateTwo = async (overrides) => {
+    const activateThree = async (overrides) => {
       const { user, token } = await createUser(overrides);
+      await setActive(token, await createReadyQuiz(user));
       await setActive(token, await createReadyQuiz(user));
       return (await setActive(token, await createReadyQuiz(user))).status;
     };
     const inDays = (days) => new Date(Date.now() + days * 86400000);
-    expect(await activateTwo({ role: 'teacher', tarif: 'premium', premiumExpiresAt: inDays(5) })).toBe(200);
-    expect(await activateTwo({ role: 'admin' })).toBe(200);
-    expect(await activateTwo({ role: 'teacher', tarif: 'premium', premiumExpiresAt: inDays(-1) })).toBe(403);
+    expect(await activateThree({ role: 'teacher', tarif: 'premium', premiumExpiresAt: inDays(5) })).toBe(200);
+    expect(await activateThree({ role: 'admin' })).toBe(200);
+    expect(await activateThree({ role: 'teacher', tarif: 'premium', premiumExpiresAt: inDays(-1) })).toBe(403);
   });
 
   test('hafta dushanba 00:00 da (Toshkent) almashadi', () => {

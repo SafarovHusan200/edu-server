@@ -122,7 +122,7 @@ Eng murakkab va ko'p marta rivojlantirilgan modul:
 - **Minimal savol soni** (`quizRules.js`): faollashtirish uchun sinf darajasiga qarab
   (1–4-sinf: 10 ta, 5–8-sinf: 20 ta, 9–11-sinf: 25 ta savol) kamida shuncha savol talab
   qilinadi.
-- **Faollashtirish limiti:** `standart` o'qituvchi haftasiga 1 ta YANGI testni faollashtiradi
+- **Faollashtirish limiti:** `standart` o'qituvchi haftasiga 2 ta YANGI testni faollashtiradi
   (`config/quizRules.js`, hafta dushanbadan, Toshkent), `premium` va admin cheklovsiz. Test umrida
   bir marta sanaladi (`QuizActivation`), qayta yoqish va eski testlar sanalmaydi.
 - **Urinishlar soni** o'qituvchining o'z tarifiga bog'liq: `standart` tarifdagi o'qituvchining
