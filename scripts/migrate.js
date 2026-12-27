@@ -15,6 +15,14 @@ const { migrateRichTextHtml } = require('../src/migrations/richTextHtml');
 
 const MIGRATIONS = [
   {
+    name: 'quiz-attempt-unique-indexes',
+    run: async () => {
+      // Existing duplicates must be reconciled manually before deployment.
+      await require('../src/modules/quiz-attempts/quizAttempt.model').createIndexes();
+      return 'OK';
+    },
+  },
+  {
     name: 'reward-order',
     run: async () => {
       const r = await migrateRewardOrder();

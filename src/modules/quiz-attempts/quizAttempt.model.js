@@ -113,6 +113,13 @@ const quizAttemptSchema = new mongoose.Schema(
   }
 );
 
+// Parallel start: only one active attempt and one record per attempt number.
+quizAttemptSchema.index({ quiz: 1, student: 1, attemptNumber: -1 }, { unique: true });
+quizAttemptSchema.index(
+  { quiz: 1, student: 1 },
+  { unique: true, partialFilterExpression: { status: 'in_progress' } }
+);
+
 // Test qancha vaqtda ishlanganini soniyada beradi — hali topshirilmagan
 // (in_progress) bo'lsa null. Frontend buni daqiqa/soniyaga o'zi formatlaydi.
 quizAttemptSchema.virtual('durationSeconds').get(function () {

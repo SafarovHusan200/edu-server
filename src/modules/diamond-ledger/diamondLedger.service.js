@@ -23,10 +23,11 @@ const changeDiamonds = async ({
   note = null,
   actorId = null,
   mode = 'allowNegative',
+  session: existingSession,
 }) => {
   if (!delta || !Number.isFinite(delta)) return null;
 
-  return withTransaction(async (session) => {
+  const apply = async (session) => {
     const opts = { returnDocument: 'after', session };
     let amount = Math.abs(delta);
     let user;
@@ -73,7 +74,8 @@ const changeDiamonds = async ({
     );
 
     return { user, entry };
-  });
+  };
+  return existingSession === undefined ? withTransaction(apply) : apply(existingSession);
 };
 
 module.exports = { changeDiamonds };

@@ -1,5 +1,6 @@
 // src/modules/quiz-attempts/quizAttempt.service.js
 
+const { withTransaction } = require('../../utils/transaction');
 const QuizAttempt = require('./quizAttempt.model');
 const Quiz = require('../quizzes/quiz.model');
 const {
@@ -61,23 +62,51 @@ const formatTashkentTime = (date) => {
 // Miqdor natijaga proportsional (passed/failed'dan qat'i nazar):
 // scorePercent/100 * QUIZ_MAX_REWARD — masalan 100% -> 10, 70% -> 7, 75% -> 7.5.
 // (submitAttempt va reviewOpenEnded ikkalasi ham shu holatga olib kelishi mumkin)
-const awardQuizDiamonds = async (attempt, quizTitle, teacherName) => {
-  if (attempt.diamondsAwarded || attempt.attemptNumber !== 1) return;
+// Commit the status before side effects. On replica sets, the award and its
+// ledger entry are part of the same transaction as the conditional update.
+const commitAttempt = async (attempt, previousStatus, quizTitle, teacherName) => {
+  const eligible = attempt.status === 'reviewed' && previousStatus !== 'reviewed'
+    && attempt.attemptNumber === 1 && !attempt.diamondsAwarded;
+  let diamondAmount = 0;
+  if (eligible) {
+    const student = await User.findById(attempt.student).select('tarif');
+    const baseAmount = Math.round((attempt.scorePercent / 100) * QUIZ_MAX_REWARD * 100) / 100;
+    diamondAmount = applyDiamondMultiplier(baseAmount, student?.tarif);
+    attempt.diamondsAwarded = true;
+    if (diamondAmount > 0) attempt.diamondsEarned = diamondAmount;
+  }
 
-  const student = await User.findById(attempt.student).select('tarif');
-  const baseAmount = Math.round((attempt.scorePercent / 100) * QUIZ_MAX_REWARD * 100) / 100;
-  const diamondAmount = applyDiamondMultiplier(baseAmount, student?.tarif);
-  attempt.diamondsAwarded = true;
-
+  const commit = async (session) => {
+    const result = await QuizAttempt.updateOne(
+      { _id: attempt._id, status: previousStatus, __v: attempt.__v },
+      {
+        $set: {
+          answers: attempt.answers, totalPoints: attempt.totalPoints, earnedPoints: attempt.earnedPoints,
+          scorePercent: attempt.scorePercent, passed: attempt.passed, status: attempt.status,
+          submittedAt: attempt.submittedAt, autoSubmitReason: attempt.autoSubmitReason,
+          draftAnswers: [], diamondsAwarded: attempt.diamondsAwarded, diamondsEarned: attempt.diamondsEarned,
+        },
+        $inc: { __v: 1 },
+      },
+      { session, runValidators: true }
+    );
+    if (!result.matchedCount) {
+      throw new ApiError(400, 'Bu attempt allaqachon yakunlangan', 'ATTEMPT_CONFLICT');
+    }
+    if (diamondAmount > 0) {
+      await changeDiamonds({
+        userId: attempt.student,
+        delta: diamondAmount,
+        source: 'quiz',
+        ref: { kind: 'attempt', id: attempt._id, title: quizTitle ?? null },
+        session,
+      });
+    }
+  };
+  if (diamondAmount > 0) await withTransaction(commit);
+  else await commit(null);
+  attempt.__v += 1;
   if (diamondAmount <= 0) return;
-
-  await changeDiamonds({
-    userId: attempt.student,
-    delta: diamondAmount,
-    source: 'quiz',
-    ref: { kind: 'attempt', id: attempt._id, title: quizTitle ?? null },
-  });
-  attempt.diamondsEarned = diamondAmount;
 
   await notificationService.createNotification({
     userId: attempt.student,
@@ -174,16 +203,12 @@ const startAttempt = async (quizId, studentId) => {
   // Tugallanmagan attempt bo'lsa — qayta boshlash o'rniga davom ettiradi. Urinishlar
   // limitidan OLDIN tekshiriladi: ochiq urinishning o'zi ham sanaladi, aks holda
   // oxirgi ruxsat etilgan urinishni (masalan 1 urinishli testda) davom ettirib bo'lmasdi
-  const inProgress = await QuizAttempt.findOne({
-    quiz: quizId,
-    student: studentId,
-    status: 'in_progress',
-  });
-
-  if (inProgress) return inProgress;
-
-  // Necha marta uringan
-  const attemptCount = await QuizAttempt.countDocuments({ quiz: quizId, student: studentId });
+  await QuizAttempt.init();
+  const history = await QuizAttempt.find({ quiz: quizId, student: studentId })
+    .select('status attemptNumber').sort({ attemptNumber: -1 }).lean();
+  const active = history.find((item) => item.status === 'in_progress');
+  if (active) return QuizAttempt.findById(active._id);
+  const attemptCount = history.length;
 
   // Standart tarifdagi o'qituvchining testida 1 martagacha, premiumda so'ralgan
   // qiymatgacha (matchedGrade'da alohida ko'rsatilgan bo'lsa o'sha, aks holda quiz.maxAttempts)
@@ -201,15 +226,22 @@ const startAttempt = async (quizId, studentId) => {
     );
   }
 
-  const attempt = await QuizAttempt.create({
-    quiz: quizId,
-    student: studentId,
-    attemptNumber: attemptCount + 1,
-    questions: await pickAttemptQuestions(quiz),
-    startedAt: new Date(),
-  });
-
-  return attempt;
+  // Deleting an older attempt frees quota but must not reuse a surviving number.
+  const attemptNumber = (history[0]?.attemptNumber ?? 0) + 1;
+  try {
+    return await QuizAttempt.create({
+      quiz: quizId,
+      student: studentId,
+      attemptNumber,
+      questions: await pickAttemptQuestions(quiz),
+      startedAt: new Date(),
+    });
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+    const winner = await QuizAttempt.findOne({ quiz: quizId, student: studentId, status: 'in_progress' });
+    if (winner) return winner;
+    throw new ApiError(400, 'Bu attempt allaqachon yakunlangan');
+  }
 };
 
 // ─────────────────────────────────────────
@@ -281,7 +313,7 @@ const closeOverdueAttempt = async (attempt, quiz, deadline) => {
   attempt.submittedAt = deadline;
   attempt.autoSubmitReason = 'time';
   attempt.draftAnswers = [];
-  await attempt.save();
+  await commitAttempt(attempt, 'in_progress', quiz.title);
   // Ota-onaga: test vaqti javobsiz tugadi
   await notifyParentsOfAttempt(attempt, { quizTitle: quiz.title });
   return { graded: false };
@@ -361,11 +393,11 @@ const finalizeAttempt = async (
   const correctCount = evaluatedAnswers.filter((a) => a.isCorrect).length;
   const totalQuestions = evaluatedAnswers.length;
 
+  await commitAttempt(attempt, 'in_progress', quiz.title, teacher?.name);
+
   if (attempt.status === 'reviewed') {
     // Avtomatik baholangan (ochiq savolsiz) — natija darhol tayyor,
     // shuning uchun ham studentga, ham testni tuzgan o'qituvchiga xabar boradi
-    await awardQuizDiamonds(attempt, quiz.title, teacher?.name);
-
     await notificationService.createNotification({
       userId: attempt.student,
       type: 'quiz',
@@ -411,8 +443,6 @@ const finalizeAttempt = async (
       callbackButtonText: '🤖 Botda tekshirish',
     });
   }
-
-  await attempt.save();
 
   // Ota-onaga faqat yakuniy natija boradi — ochiq savolli test ustoz baholagach (reviewOpenEnded)
   if (attempt.status === 'reviewed') {
@@ -590,6 +620,10 @@ const reviewOpenEnded = async (attemptId, teacherId, reviewedAnswers, { fromBot 
     throw new ApiError(403, 'Siz bu attemptni tekshira olmaysiz');
   }
 
+  const previousStatus = attempt.status;
+  if (!['submitted', 'reviewed'].includes(previousStatus)) {
+    throw new ApiError(400, 'Urinish baholashga tayyor emas');
+  }
   let earnedPoints = 0;
 
   attempt.answers = attempt.answers.map((ans) => {
@@ -615,9 +649,7 @@ const reviewOpenEnded = async (attemptId, teacherId, reviewedAnswers, { fromBot 
   attempt.passed = scorePercent >= attempt.quiz.passingScore;
   attempt.status = 'reviewed';
 
-  await awardQuizDiamonds(attempt, attempt.quiz.title, attempt.quiz.createdBy?.name);
-
-  await attempt.save();
+  await commitAttempt(attempt, previousStatus, attempt.quiz.title, attempt.quiz.createdBy?.name);
 
   const correctCount = attempt.answers.filter((a) => a.isCorrect).length;
   const totalQuestions = attempt.answers.length;
@@ -807,6 +839,7 @@ const expireOverdueAttempts = async ({ now = new Date() } = {}) => {
       else result.expired += 1;
     } catch (error) {
       // Bitta urinishdagi xato qolganlarini to'xtatmasin — keyingi safar qayta uriniladi
+      if (error.code === 'ATTEMPT_CONFLICT') continue;
       result.failed += 1;
       console.error(`❌ Urinishni yopib bo'lmadi (${candidate._id}):`, error.message);
     }

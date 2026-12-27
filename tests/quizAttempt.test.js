@@ -43,6 +43,83 @@ const setupQuiz = async (teacherId, overrides = {}) => {
   return { quiz, mcq, tf };
 };
 
+describe('Quiz attempt concurrency', () => {
+  const service = require('../src/modules/quiz-attempts/quizAttempt.service');
+  const User = require('../src/modules/users/user.model');
+  const Ledger = require('../src/modules/diamond-ledger/diamondTransaction.model');
+  const parallel = (fn) => Promise.all(Array.from({ length: 8 }, () => fn()));
+
+  const fixture = async () => {
+    const { user: teacher } = await createUser({ role: 'teacher', tarif: 'premium' });
+    const { user: student, token } = await createUser();
+    const { quiz, mcq, tf } = await setupQuiz(teacher._id, { maxAttempts: 2 });
+    const answers = [
+      { questionId: String(mcq._id), givenAnswer: 1 },
+      { questionId: String(tf._id), givenAnswer: true },
+    ];
+    const start = () => service.startAttempt(quiz._id, student._id);
+    return { teacher, student, token, quiz, start, answers };
+  };
+
+  const checkAward = async (student, id) => {
+    expect((await User.findById(student._id)).diamonds).toBe(10);
+    const entries = await Ledger.find({ user: student._id, source: 'quiz' });
+    expect(entries).toHaveLength(1);
+    expect(String(entries[0].ref.id)).toBe(String(id));
+    expect(entries[0].amount).toBe(10);
+  };
+
+  test('parallel starts and HTTP submits preserve the second attempt and award only once', async () => {
+    const { start, token, student, answers } = await fixture();
+    const first = await parallel(start);
+    expect(new Set(first.map(a => a.id)).size).toBe(1);
+    const submit = () => request(app)
+      .post('/api/v1/quizzes/attempts/' + first[0].id + '/submit')
+      .set('Authorization', 'Bearer ' + token).send({ answers });
+    const responses = await parallel(submit);
+    expect(responses.map(r => r.status).sort()).toEqual([200, 400, 400, 400, 400, 400, 400, 400]);
+    expect((await submit()).status).toBe(400);
+    expect((await QuizAttempt.findById(first[0].id)).scorePercent).toBe(100);
+    const second = await parallel(start);
+    expect(new Set(second.map(a => a.id)).size).toBe(1);
+    expect(second[0].attemptNumber).toBe(2);
+    expect(await QuizAttempt.countDocuments()).toBe(2);
+    await service.submitAttempt(second[0]._id, student._id, answers);
+    await expect(start()).rejects.toMatchObject({ statusCode: 400 });
+    await checkAward(student, first[0]._id);
+  });
+
+  test('overdue submit and concurrent cron runs grade the draft once', async () => {
+    const { start, student, answers } = await fixture();
+    const attempt = await start();
+    await service.saveDraftAnswers(attempt._id, student._id, answers);
+    await QuizAttempt.updateOne({ _id: attempt._id }, { startedAt: new Date(Date.now() - 3600000) });
+    const [submit, ...jobs] = await Promise.all([
+      service.submitAttempt(attempt._id, student._id, []).catch(error => error),
+      service.expireOverdueAttempts(), service.expireOverdueAttempts(),
+    ]);
+    expect(jobs.every(j => j.failed === 0)).toBe(true);
+    expect(jobs.reduce((n, j) => n + j.graded, submit.status === 'reviewed' ? 1 : 0)).toBe(1);
+    expect((await QuizAttempt.findById(attempt.id)).scorePercent).toBe(100);
+    await checkAward(student, attempt._id);
+  });
+
+  test('parallel teacher reviews and later corrections never duplicate diamonds', async () => {
+    const { start, teacher, student, quiz, answers } = await fixture();
+    const open = await Question.create({ quiz: quiz._id, text: 'Explain', type: 'open_ended', points: 1, order: 3 });
+    const attempt = await start();
+    await service.submitAttempt(attempt._id, student._id, [...answers, { questionId: String(open._id), givenAnswer: 'OK' }]);
+    const review = pointsEarned => service.reviewOpenEnded(attempt._id, teacher._id, [
+      { questionId: String(open._id), pointsEarned, isCorrect: pointsEarned > 0 },
+    ]);
+    const results = await Promise.allSettled(Array.from({ length: 6 }, () => review(1)));
+    expect(results.some(r => r.status === 'fulfilled')).toBe(true);
+    for (const r of results) if (r.status === 'rejected') expect(r.reason.code).toBe('ATTEMPT_CONFLICT');
+    expect((await review(0)).scorePercent).toBe(67);
+    await checkAward(student, attempt._id);
+  });
+});
+
 describe('Quiz attempts', () => {
   test('to\'g\'ri javoblar bilan submit qilinsa ball to\'g\'ri hisoblanadi', async () => {
     const { user: teacher } = await createUser({ role: 'teacher' });
