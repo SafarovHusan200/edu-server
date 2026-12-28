@@ -8,10 +8,11 @@ const ApiError = require('../../utils/ApiError');
 /**
  * @param {string} testId
  * @param {{ question: string, choice: 'A'|'B' }[]} answers — testning HAR BIR savoliga bittadan
- * @returns {Promise<{ scores: Record<string, number>, topTypeCode: string, ranked: object[] }>}
+ * @param {{ allowPartial?: boolean }} [options] — vaqt tugagan: javobsiz savollar hisobga olinmaydi
+ * @returns {Promise<{ questionCount: number, scores: Record<string, number>, topTypeCode: string, ranked: object[] }>}
  *   ranked — ball kamayishi bo'yicha; ball teng bo'lsa testdagi tiplar tartibi saqlanadi
  */
-const scorePsychTest = async (testId, answers) => {
+const scorePsychTest = async (testId, answers, { allowPartial = false } = {}) => {
   const [test, questions] = await Promise.all([
     PsychTest.findById(testId).lean(),
     PsychTestQuestion.find({ test: testId }).lean(),
@@ -37,7 +38,7 @@ const scorePsychTest = async (testId, answers) => {
   }
 
   const missing = questions.length - answered.size;
-  if (missing > 0) throw new ApiError(400, `Hamma savolga javob bering: ${missing} ta savol qoldi`);
+  if (missing > 0 && !allowPartial) throw new ApiError(400, `Hamma savolga javob bering: ${missing} ta savol qoldi`);
 
   const typeByCode = new Map(test.types.map((t) => [t.code, t]));
   const ranked = Object.entries(scores)
@@ -53,7 +54,7 @@ const scorePsychTest = async (testId, answers) => {
     })
     .sort((a, b) => b.score - a.score);
 
-  return { scores, topTypeCode: ranked[0].code, ranked };
+  return { questionCount: questions.length, scores, topTypeCode: ranked[0].code, ranked };
 };
 
 module.exports = scorePsychTest;

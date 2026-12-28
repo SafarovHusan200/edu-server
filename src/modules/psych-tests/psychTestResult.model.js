@@ -22,6 +22,8 @@ const psychTestResultSchema = new mongoose.Schema(
         choice: { type: String, enum: ['A', 'B'], required: true },
       },
     ],
+    // Topshirilgan paytdagi savollar soni. answers bundan kam bo'lsa — vaqt tugab qolgan
+    questionCount: { type: Number, default: null },
     scores: { type: Map, of: Number, required: true },
     topTypeCode: { type: String, required: true },
     // Balli bo'yicha kamayish tartibida

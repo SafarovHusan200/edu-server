@@ -3,6 +3,7 @@
 const PsychTest = require('./psychTest.model');
 const PsychTestQuestion = require('./psychTestQuestion.model');
 const PsychTestResult = require('./psychTestResult.model');
+const PsychTestAttempt = require('./psychTestAttempt.model');
 const scorePsychTest = require('./scorePsychTest');
 const { getAccess, assertAccess, assertSchedule, SUBMIT_GRACE_MS } = require('./psychTestSchedule');
 const { parseQuestionsXlsx } = require('./psychTestImport');
@@ -13,7 +14,7 @@ const { withTransaction } = require('../../utils/transaction');
 const { getPagination, buildMeta } = require('../../utils/paginate');
 const { escapeRegex } = require('../../utils/escapeRegex');
 
-const SCHEDULE_FIELDS = ['targetGrades', 'availableFrom', 'availableUntil'];
+const SCHEDULE_FIELDS = ['targetGrades', 'availableFrom', 'availableUntil', 'maxAttempts', 'timeLimit'];
 const TEST_FIELDS = ['title', 'description', 'types', 'isActive', ...SCHEDULE_FIELDS];
 
 const isAdmin = (user) => user.role === 'admin' || user.role === 'superadmin';
@@ -120,6 +121,7 @@ const deleteTest = async (testId, user) => {
   const test = await findEditableTest(testId, user);
   await withTransaction(async (session) => {
     await PsychTestQuestion.deleteMany({ test: test._id }, { session });
+    await PsychTestAttempt.deleteMany({ test: test._id }, { session });
     await PsychTest.deleteOne({ _id: test._id }, { session });
   });
 };
@@ -256,7 +258,18 @@ const getTestResults = async (testId, user, { search, ...query }) => {
 
   const [{ results, count }] = await PsychTestResult.aggregate([
     { $match: resultsMatch(test, query) },
-    { $project: { student: 1, grade: 1, createdAt: 1, 'ranked.code': 1, 'ranked.name': 1, 'ranked.score': 1 } },
+    {
+      $project: {
+        student: 1,
+        grade: 1,
+        createdAt: 1,
+        questionCount: 1,
+        answeredCount: { $size: '$answers' },
+        'ranked.code': 1,
+        'ranked.name': 1,
+        'ranked.score': 1,
+      },
+    },
     { $sort: { createdAt: -1, _id: -1 } },
     { $group: { _id: '$student', last: { $first: '$$ROOT' } } },
     { $lookup: { from: User.collection.name, localField: '_id', foreignField: '_id', as: 'user' } },
@@ -269,6 +282,8 @@ const getTestResults = async (testId, user, { search, ...query }) => {
         grade: '$last.grade',
         ranked: '$last.ranked',
         createdAt: '$last.createdAt',
+        questionCount: '$last.questionCount',
+        answeredCount: '$last.answeredCount',
       },
     },
     ...(search ? [{ $match: { 'student.name': { $regex: escapeRegex(search), $options: 'i' } } }] : []),
@@ -280,13 +295,47 @@ const getTestResults = async (testId, user, { search, ...query }) => {
 
 // ─────────────── O'quvchi ───────────────
 
+// Avtomatik topshirish so'rovi yo'lda ushlanib qolsa ham qabul qilinsin
+const ATTEMPT_GRACE_MS = 60 * 1000;
+// Brauzer va server taymeri orasidagi farq: shuncha oldin kelgan chala javob ham "vaqt tugadi"
+const TIMER_SLACK_MS = 5 * 1000;
+
+// Foydalanuvchining urinishlari: used — topshirilganlari va vaqti o'tib ketganlari,
+// active — hozir vaqti ketayotgani
+const getUsage = async (testIds, user) => {
+  const now = new Date();
+  const filter = { student: user._id, test: { $in: testIds } };
+  const [resultRows, attempts] = await Promise.all([
+    PsychTestResult.aggregate([{ $match: filter }, { $group: { _id: '$test', count: { $sum: 1 } } }]),
+    PsychTestAttempt.find(filter).lean(),
+  ]);
+  const submitted = new Map(resultRows.map((r) => [String(r._id), r.count]));
+  return (testId) => {
+    const own = attempts.filter((a) => String(a.test) === String(testId));
+    const active = own.find((a) => a.expiresAt > now) ?? null;
+    const used = (submitted.get(String(testId)) ?? 0) + own.filter((a) => a.expiresAt <= now).length;
+    return { used, active };
+  };
+};
+
+// Davom etayotgan urinish hali ishlatilmagan hisoblanadi
+const attemptsLeft = (maxAttempts, used) =>
+  maxAttempts === null ? null : Math.max(0, maxAttempts - used);
+
+const assertAttemptsLeft = ({ maxAttempts }, { used }) => {
+  if (attemptsLeft(maxAttempts, used) === 0) {
+    throw new ApiError(400, `Urinishlar tugagan: bu testni ${maxAttempts} marta topshirish mumkin`);
+  }
+};
+
 const getActiveTests = async (user) => {
   const tests = await PsychTest.find({ isActive: true })
     .select(['title', 'description', 'createdAt', ...SCHEDULE_FIELDS])
     .sort({ createdAt: -1 })
     .lean();
   const ids = tests.map((t) => t._id);
-  const [counts, lastResults] = await Promise.all([
+  const [usageOf, counts, lastResults] = await Promise.all([
+    getUsage(ids, user),
     countQuestions(ids),
     PsychTestResult.aggregate([
       { $match: { student: user._id, test: { $in: ids } } },
@@ -301,11 +350,14 @@ const getActiveTests = async (user) => {
   return tests
     .map(({ targetGrades, ...t }) => {
       const { allowed, ...access } = getAccess({ ...t, targetGrades }, user);
+      const { used, active } = usageOf(t._id);
       return {
         allowed,
         test: {
           ...t,
           ...access,
+          attemptsLeft: attemptsLeft(access.maxAttempts, used),
+          inProgress: Boolean(active),
           questionCount: counts.get(String(t._id)) ?? 0,
           lastResult: lastByTest.get(String(t._id)) ?? null,
         },
@@ -323,36 +375,116 @@ const findActiveTest = async (testId) => {
 };
 
 // typeCode va tiplar javobga kirmaydi — o'quvchi qaysi javob nimaga ball berishini bilmasin
-const getTestForStudent = async (testId, user) => {
-  const test = await findActiveTest(testId);
-  assertAccess(test, user);
-  const questions = await PsychTestQuestion.find({ test: test._id })
+const findStudentQuestions = (test) =>
+  PsychTestQuestion.find({ test: test._id })
     .select('order optionA.label optionB.label')
     .sort({ order: 1 })
     .lean();
+
+// Boshlangan urinishni deadline'dan keyin ham davom ettirish mumkin
+const assertCanTake = (test, user, access, usage) => {
+  assertAccess(test, user, { graceMs: usage.active ? Infinity : 0 });
+  if (!usage.active) assertAttemptsLeft(access, usage);
+};
+
+// Vaqti cheklangan testda savollar berilmaydi: ular startTest bilan, taymer boshlangach keladi
+const getTestForStudent = async (testId, user) => {
+  const test = await findActiveTest(testId);
+  const access = getAccess(test, user);
+  const usage = (await getUsage([test._id], user))(test._id);
+  assertCanTake(test, user, access, usage);
+
+  const questions = await findStudentQuestions(test);
   return {
-    test: { _id: test._id, title: test.title, description: test.description },
-    questions,
+    test: {
+      _id: test._id,
+      title: test.title,
+      description: test.description,
+      questionCount: questions.length,
+      timeLimit: access.timeLimit,
+      maxAttempts: access.maxAttempts,
+      attemptsLeft: attemptsLeft(access.maxAttempts, usage.used),
+      inProgress: Boolean(usage.active),
+    },
+    questions: access.timeLimit ? [] : questions,
   };
+};
+
+// Vaqti cheklangan testni boshlaydi yoki boshlanganini davom ettiradi (taymer qaytadan boshlanmaydi)
+const startTest = async (testId, user) => {
+  const test = await findActiveTest(testId);
+  const access = getAccess(test, user);
+  if (!access.timeLimit) throw new ApiError(400, 'Bu testda ishlash vaqti cheklanmagan');
+  const usage = (await getUsage([test._id], user))(test._id);
+  assertCanTake(test, user, access, usage);
+
+  const questions = await findStudentQuestions(test);
+  if (!questions.length) throw new ApiError(400, "Testda hali savol yo'q");
+
+  let attempt = usage.active;
+  if (!attempt) {
+    const startedAt = new Date();
+    const key = { test: test._id, student: user._id, number: usage.used + 1 };
+    await PsychTestAttempt.init(); // unique indeks tayyor bo'lsin
+    attempt = await PsychTestAttempt.create({
+      ...key,
+      startedAt,
+      expiresAt: new Date(startedAt.getTime() + access.timeLimit * 60 * 1000),
+    }).catch((error) => {
+      // Tugma ikki marta bosilgan: birinchisi yaratgan urinish davom etadi
+      if (error.code === 11000) return PsychTestAttempt.findOne(key);
+      throw error;
+    });
+  }
+  // Brauzer soati noto'g'ri bo'lishi mumkin — tugash payti emas, qolgan vaqt yuboriladi
+  const remainingMs = Math.max(0, attempt.expiresAt.getTime() - Date.now());
+  return { attempt: { _id: attempt._id, remainingMs }, questions };
 };
 
 const submitTest = async (testId, user, answers) => {
   const test = await findActiveTest(testId);
-  assertAccess(test, user, { graceMs: SUBMIT_GRACE_MS });
-  const { scores, topTypeCode, ranked } = await scorePsychTest(test._id, answers);
-
-  return PsychTestResult.create({
+  const access = getAccess(test, user);
+  // Test ishlanayotganda limit olib tashlangan bo'lsa ham boshlangan urinish yopiladi
+  const attempt = await PsychTestAttempt.findOne({
     test: test._id,
     student: user._id,
-    testTitle: test.title,
-    grade:
-      user.role === 'student'
-        ? { number: user.grade?.number ?? null, letter: user.grade?.letter ?? null }
-        : undefined,
-    answers: answers.map(({ question, choice }) => ({ question, choice })),
-    scores,
-    topTypeCode,
-    ranked,
+    expiresAt: { $gt: new Date(Date.now() - ATTEMPT_GRACE_MS) },
+  }).sort({ number: -1 });
+
+  if (attempt) {
+    assertAccess(test, user, { graceMs: Infinity });
+  } else if (access.timeLimit) {
+    throw new ApiError(400, 'Ishlash vaqti tugagan yoki test boshlanmagan', 'PSYCH_ATTEMPT_EXPIRED');
+  } else {
+    assertAccess(test, user, { graceMs: SUBMIT_GRACE_MS });
+    assertAttemptsLeft(access, (await getUsage([test._id], user))(test._id));
+  }
+
+  const timeUp = Boolean(attempt) && Date.now() >= attempt.expiresAt.getTime() - TIMER_SLACK_MS;
+  const score = await scorePsychTest(test._id, answers, { allowPartial: timeUp });
+
+  return withTransaction(async (session) => {
+    if (attempt) {
+      const { deletedCount } = await PsychTestAttempt.deleteOne({ _id: attempt._id }, { session });
+      if (!deletedCount) throw new ApiError(409, 'Bu urinish allaqachon topshirilgan');
+    }
+    const [result] = await PsychTestResult.create(
+      [
+        {
+          test: test._id,
+          student: user._id,
+          testTitle: test.title,
+          grade:
+            user.role === 'student'
+              ? { number: user.grade?.number ?? null, letter: user.grade?.letter ?? null }
+              : undefined,
+          answers: answers.map(({ question, choice }) => ({ question, choice })),
+          ...score,
+        },
+      ],
+      { session }
+    );
+    return result;
   });
 };
 
@@ -381,6 +513,7 @@ module.exports = {
   getTestResults,
   getActiveTests,
   getTestForStudent,
+  startTest,
   submitTest,
   getResult,
 };

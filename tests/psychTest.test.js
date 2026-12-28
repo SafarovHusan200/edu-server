@@ -5,6 +5,7 @@ const app = require('../src/app');
 const PsychTest = require('../src/modules/psych-tests/psychTest.model');
 const PsychTestQuestion = require('../src/modules/psych-tests/psychTestQuestion.model');
 const PsychTestResult = require('../src/modules/psych-tests/psychTestResult.model');
+const PsychTestAttempt = require('../src/modules/psych-tests/psychTestAttempt.model');
 const { seedCareerTest } = require('../scripts/seedCareerTest');
 const { createUser } = require('./helpers');
 
@@ -394,6 +395,95 @@ describe('Psixologik testlar: sinf va muddat', () => {
     expect(await put({ availableUntil: 'ertaga' })).toBe(422);
     expect((await call('post', '', token, { title: 'Test', availableFrom: at(2), availableUntil: at(1) })).status).toBe(400);
     expect((await PsychTest.findById(id)).targetGrades).toHaveLength(0);
+  });
+});
+
+describe('Psixologik testlar: urinishlar soni va ishlash vaqti', () => {
+  const setup = async (settings) => {
+    const { token } = await psychologist();
+    const id = await createTest(token, [question(1), question(2)]);
+    const { user, token: student } = await createUser({ grade: { number: 9, letter: 'A' } });
+    const all = await answerAll(id, token, () => 'A');
+    const set = async (body) => expect((await call('put', `/${id}`, token, body)).status).toBe(200);
+    await set(settings);
+    return {
+      id, token, user, student, all, set,
+      submit: (answers = all, t = student) => call('post', `/${id}/submit`, t, { answers }),
+      start: (t = student) => call('post', `/${id}/start`, t),
+      open: (t = student) => call('get', `/${id}`, t),
+      item: async () => (await call('get', '', student)).body.data.tests[0],
+      expire: (ms) => PsychTestAttempt.updateOne({ student: user._id }, { expiresAt: new Date(Date.now() - ms) }),
+    };
+  };
+
+  test("urinishlar soni: tugagach ochib ham, topshirib ham bo'lmaydi; sinfniki ustun", async () => {
+    const t = await setup({ maxAttempts: 1 });
+    expect(await t.item()).toMatchObject({ maxAttempts: 1, attemptsLeft: 1, timeLimit: null });
+    expect((await t.start()).status).toBe(400); // vaqt cheklanmagan
+    expect((await t.submit()).status).toBe(201);
+    expect((await t.item()).attemptsLeft).toBe(0);
+    expect((await t.open()).status).toBe(400);
+    const again = await t.submit();
+    expect(again.status).toBe(400);
+    expect(again.body.message).toContain('Urinishlar tugagan');
+    expect([(await t.submit(t.all, t.token)).status, (await t.submit(t.all, t.token)).status]).toEqual([201, 201]);
+
+    await t.set({ targetGrades: [{ number: 9, maxAttempts: 2 }] });
+    expect((await t.submit()).status).toBe(201);
+    expect((await t.submit()).status).toBe(400);
+    await t.set({ targetGrades: [], maxAttempts: null });
+    expect((await t.submit()).status).toBe(201);
+  });
+
+  test("ishlash vaqti: savollar boshlangach beriladi, qayta kirsa taymer davom etadi", async () => {
+    const t = await setup({ timeLimit: 10, maxAttempts: 1 });
+    const before = (await t.open()).body.data;
+    expect(before).toMatchObject({ questions: [], test: { questionCount: 2, timeLimit: 10, attemptsLeft: 1, inProgress: false } });
+    expect((await t.submit()).body.code).toBe('PSYCH_ATTEMPT_EXPIRED');
+
+    const [first, second] = await Promise.all([t.start(), t.start()]);
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect(first.body.data.attempt._id).toBe(second.body.data.attempt._id);
+    expect(first.body.data.questions).toHaveLength(2);
+    expect(JSON.stringify(first.body)).not.toContain('typeCode');
+    expect(first.body.data.attempt.remainingMs).toBeGreaterThan(9 * 60 * 1000);
+
+    // deadline o'tsa ham boshlangan urinish davom etadi, limit o'zgarsa ham vaqti cho'zilmaydi
+    await t.set({ timeLimit: 60, availableUntil: new Date(Date.now() - 2 * 3600 * 1000).toISOString() });
+    expect(await t.item()).toMatchObject({ inProgress: true, status: 'closed' });
+    const resumed = (await t.start()).body.data.attempt;
+    expect(resumed._id).toBe(first.body.data.attempt._id);
+    expect(resumed.remainingMs).toBeLessThanOrEqual(10 * 60 * 1000);
+
+    expect((await t.submit([t.all[0]])).status).toBe(400); // vaqt bor — chala bo'lmaydi
+    expect((await t.submit()).status).toBe(201);
+    expect((await t.submit()).status).toBe(400);
+    expect(await PsychTestAttempt.countDocuments()).toBe(0);
+  });
+
+  test("vaqt tugasa bor javoblar saqlanadi; kechiksa rad etiladi va urinish ishlatilgan bo'ladi", async () => {
+    const t = await setup({ timeLimit: 5, maxAttempts: 2 });
+    await t.start();
+    await t.expire(1000);
+    const partial = await t.submit([t.all[0]]);
+    expect(partial.status).toBe(201);
+    expect(partial.body.data.result).toMatchObject({ questionCount: 2, scores: { X: 1, Y: 0, Z: 0 } });
+    expect((await call('get', `/${t.id}/results`, t.token)).body.data.results[0]).toMatchObject({ questionCount: 2, answeredCount: 1 });
+    expect((await t.item()).attemptsLeft).toBe(1);
+
+    await t.start();
+    await t.expire(2 * 60 * 1000);
+    expect((await t.submit()).body.code).toBe('PSYCH_ATTEMPT_EXPIRED');
+    expect(await t.item()).toMatchObject({ attemptsLeft: 0, inProgress: false });
+    expect((await t.start()).status).toBe(400);
+  });
+
+  test("noto'g'ri qiymatlar rad etiladi", async () => {
+    const { token } = await psychologist();
+    const id = await createTest(token);
+    for (const body of [{ maxAttempts: 0 }, { timeLimit: 1.5 }, { timeLimit: 601 }, { targetGrades: [{ number: 9, maxAttempts: 'a' }] }]) {
+      expect((await call('put', `/${id}`, token, body)).status).toBe(422);
+    }
   });
 });
 

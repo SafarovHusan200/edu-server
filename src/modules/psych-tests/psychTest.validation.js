@@ -13,6 +13,20 @@ const dateField = (name, label) =>
     .isISO8601({ strict: true })
     .withMessage(`${label} sana-vaqt formatida bo'lishi kerak`);
 
+// null — cheklanmagan
+const limitFields = (prefix = '') => [
+  body(`${prefix}maxAttempts`)
+    .optional({ values: 'null' })
+    .isInt({ min: 1, max: 100 })
+    .withMessage("Urinishlar soni 1-100 oralig'ida bo'lishi kerak")
+    .toInt(),
+  body(`${prefix}timeLimit`)
+    .optional({ values: 'null' })
+    .isInt({ min: 1, max: 600 })
+    .withMessage("Ishlash vaqti 1-600 daqiqa oralig'ida bo'lishi kerak")
+    .toInt(),
+];
+
 // POST va PUT uchun umumiy; PUT'da yuborilmagan maydon o'zgarishsiz qoladi
 const testValidation = ({ partial }) => {
   const field = (name) => (partial ? body(name).optional() : body(name));
@@ -36,6 +50,7 @@ const testValidation = ({ partial }) => {
 
     dateField('availableFrom', 'Ochilish vaqti'),
     dateField('availableUntil', 'Tugash vaqti'),
+    ...limitFields(),
 
     body('targetGrades')
       .optional()
@@ -52,6 +67,7 @@ const testValidation = ({ partial }) => {
       .withMessage(`Sinf harfi ${GRADE_LETTERS.join(', ')} dan biri bo'lishi kerak`),
     dateField('targetGrades.*.availableFrom', 'Sinfning ochilish vaqti'),
     dateField('targetGrades.*.availableUntil', 'Sinfning tugash vaqti'),
+    ...limitFields('targetGrades.*.'),
 
     // Bo'sh yoki yuborilmasa: tiplar birinchi Excel import paytida fayldan olinadi
     body('types')

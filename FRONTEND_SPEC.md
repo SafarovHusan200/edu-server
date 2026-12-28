@@ -574,13 +574,14 @@ Barcha endpointlar: teacher, admin, superadmin (student — 403). Teacher faqat 
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | /psych-tests | login | Faol testlar: `tests: [{ _id, title, description, questionCount, status: "open"\|"upcoming"\|"closed", availableFrom, availableUntil, lastResult: { _id, createdAt } \| null }]`. O'quvchiga faqat o'z sinfi uchun berilganlari, vaqtlar uning sinfi bo'yicha |
+| GET | /psych-tests | login | Faol testlar: `tests: [{ _id, title, description, questionCount, status: "open"\|"upcoming"\|"closed", availableFrom, availableUntil, maxAttempts, attemptsLeft, timeLimit, inProgress, lastResult: { _id, createdAt } \| null }]`. O'quvchiga faqat o'z sinfi uchun berilganlari, vaqtlar uning sinfi bo'yicha |
 | GET | /psych-tests/:testId | login | `{ test, questions: [{ _id, order, optionA: { label }, optionB: { label } }] }` — `typeCode` berilmaydi |
+| POST | /psych-tests/:testId/start | login | Faqat `timeLimit` bor testda: taymerni boshlaydi yoki davom ettiradi → `{ attempt: { _id, remainingMs }, questions }`. Bunday testda `GET /psych-tests/:testId` savollarni bo'sh qaytaradi. Vaqt tugaganda chala javob ham qabul qilinadi (60 soniya ichida); topshirilmagan urinish ishlatilgan hisoblanadi |
 | POST | /psych-tests/:testId/submit | login | `{ answers: [{ question, choice: "A"\|"B" }] }`, har bir savolga bittadan → `result: { scores, topTypeCode, ranked }` |
 | GET | /psych-tests/:testId/results/:resultId | topshirgan o'quvchi, testni yaratgan psixolog, admin | Saqlangan natija (snapshot, qayta hisoblanmaydi) |
 | GET | /psych-tests/manage | boshqaruvchi | Barcha testlar, `questionCount` va `participants` bilan |
 | GET | /psych-tests/:testId/manage | boshqaruvchi | `{ test, questions }` — tiplar va `typeCode` bilan |
-| POST | /psych-tests | boshqaruvchi | `{ title, description?, isActive?, availableFrom?, availableUntil?, targetGrades?: [{ number, letter?, availableFrom?, availableUntil? }], types?: [{ code, name, description?, professions? }] }`. `types` bo'lmasa, birinchi Excel import tiplarni fayldan yaratadi (nomi = kodi). `targetGrades` bo'sh — hamma sinfga; muddatdan keyin yana 1 soat topshirish qabul qilinadi |
+| POST | /psych-tests | boshqaruvchi | `{ title, description?, isActive?, availableFrom?, availableUntil?, maxAttempts?, timeLimit?, targetGrades?: [{ number, letter?, availableFrom?, availableUntil?, maxAttempts?, timeLimit? }], types?: [{ code, name, description?, professions? }] }`. `types` bo'lmasa, birinchi Excel import tiplarni fayldan yaratadi (nomi = kodi). `targetGrades` bo'sh — hamma sinfga; muddatdan keyin yana 1 soat topshirish qabul qilinadi |
 | PUT | /psych-tests/:testId | egasi | Yuborilmagan maydon o'zgarmaydi. Savollarda ishlatilgan tip kodini o'chirib bo'lmaydi (400) |
 | DELETE | /psych-tests/:testId | egasi | Test va savollari o'chadi, natijalar qoladi |
 | POST | /psych-tests/:testId/questions | egasi | `{ order, optionA: { label, typeCode }, optionB: { label, typeCode } }` |

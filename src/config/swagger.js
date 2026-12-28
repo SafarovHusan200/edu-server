@@ -84,6 +84,8 @@ const definition = {
           isActive: { type: 'boolean', default: true },
           availableFrom: { type: 'string', format: 'date-time', nullable: true, description: 'Umumiy ochilish vaqti' },
           availableUntil: { type: 'string', format: 'date-time', nullable: true, description: 'Umumiy tugash vaqti' },
+          maxAttempts: { type: 'integer', nullable: true, minimum: 1, description: 'null — cheklanmagan' },
+          timeLimit: { type: 'integer', nullable: true, minimum: 1, description: 'Ishlash vaqti, daqiqa' },
           targetGrades: {
             type: 'array',
             description: "Bo'sh — hamma sinfga. Vaqt berilmasa umumiysi ishlaydi",
@@ -95,6 +97,8 @@ const definition = {
                 letter: { type: 'string', nullable: true, description: 'null — barcha parallellar' },
                 availableFrom: { type: 'string', format: 'date-time', nullable: true },
                 availableUntil: { type: 'string', format: 'date-time', nullable: true },
+                maxAttempts: { type: 'integer', nullable: true, minimum: 1, description: 'null — cheklanmagan' },
+                timeLimit: { type: 'integer', nullable: true, minimum: 1, description: 'Ishlash vaqti, daqiqa' },
               },
             },
           },

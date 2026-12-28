@@ -27,8 +27,8 @@ const psychTestSchema = new mongoose.Schema(
     description: { type: String, trim: true, default: '' },
     types: { type: [psychTypeSchema], default: [] },
     isActive: { type: Boolean, default: true },
-    // Bo'sh — hamma sinfga. letter null — shu raqamdagi barcha parallellar. Yozuvda vaqt
-    // ko'rsatilmasa pastdagi umumiy oraliq ishlaydi (psychTestSchedule.js)
+    // Bo'sh — hamma sinfga. letter null — shu raqamdagi barcha parallellar. Yozuvda
+    // ko'rsatilmagan sozlama o'rniga pastdagi umumiysi ishlaydi (psychTestSchedule.js)
     targetGrades: {
       type: [
         {
@@ -37,12 +37,17 @@ const psychTestSchema = new mongoose.Schema(
           letter: { type: String, enum: [...GRADE_LETTERS, null], default: null },
           availableFrom: { type: Date, default: null },
           availableUntil: { type: Date, default: null },
+          maxAttempts: { type: Number, default: null, min: 1 },
+          timeLimit: { type: Number, default: null, min: 1 },
         },
       ],
       default: [],
     },
     availableFrom: { type: Date, default: null },
     availableUntil: { type: Date, default: null },
+    // null — cheklanmagan. timeLimit daqiqada
+    maxAttempts: { type: Number, default: null, min: 1 },
+    timeLimit: { type: Number, default: null, min: 1 },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   },
   { timestamps: true }

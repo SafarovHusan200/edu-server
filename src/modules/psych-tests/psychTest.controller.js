@@ -95,6 +95,10 @@ const getTestForStudent = asyncHandler(async (req, res) => {
   send(res, 200, 'Test savollari', await psychTestService.getTestForStudent(req.params.testId, req.user));
 });
 
+const startTest = asyncHandler(async (req, res) => {
+  send(res, 200, 'Test boshlandi', await psychTestService.startTest(req.params.testId, req.user));
+});
+
 const submitTest = asyncHandler(async (req, res) => {
   const result = await psychTestService.submitTest(req.params.testId, req.user, req.body.answers);
   send(res, 201, 'Natija saqlandi', { result });
@@ -120,6 +124,7 @@ module.exports = {
   getTestResults,
   getActiveTests,
   getTestForStudent,
+  startTest,
   submitTest,
   getResult,
 };

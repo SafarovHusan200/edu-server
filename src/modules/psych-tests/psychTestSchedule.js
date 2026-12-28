@@ -30,13 +30,17 @@ const findTargetGrade = (test, grade) => {
   );
 };
 
-const windowOf = (test, target) => ({
+// Sinfning o'z sozlamasi, bo'lmasa testning umumiysi. null — cheklov yo'q
+const settingsOf = (test, target) => ({
   availableFrom: target?.availableFrom ?? test.availableFrom ?? null,
   availableUntil: target?.availableUntil ?? test.availableUntil ?? null,
+  maxAttempts: target?.maxAttempts ?? test.maxAttempts ?? null,
+  timeLimit: target?.timeLimit ?? test.timeLimit ?? null,
 });
 
 /**
- * @returns {{ allowed: boolean, status: 'open'|'upcoming'|'closed', availableFrom: Date|null, availableUntil: Date|null }}
+ * @returns {{ allowed: boolean, status: 'open'|'upcoming'|'closed', availableFrom: Date|null,
+ *   availableUntil: Date|null, maxAttempts: number|null, timeLimit: number|null }}
  *   allowed=false — test o'quvchining sinfiga berilmagan. targetGrades bo'sh bo'lsa hamma sinfga ochiq
  */
 const getAccess = (rawTest, user, now = new Date()) => {
@@ -44,15 +48,16 @@ const getAccess = (rawTest, user, now = new Date()) => {
   const test = { ...(rawTest.toObject?.() ?? rawTest) };
   test.targetGrades ??= [];
   if (user.role !== 'student') {
-    return { allowed: true, status: 'open', availableFrom: null, availableUntil: null };
+    return { allowed: true, status: 'open', ...settingsOf({}, null) };
   }
   const target = findTargetGrade(test, user.grade);
   const allowed = test.targetGrades.length === 0 || Boolean(target);
-  const { availableFrom, availableUntil } = windowOf(test, target);
+  const settings = settingsOf(test, target);
+  const { availableFrom, availableUntil } = settings;
   let status = 'open';
   if (!allowed || (availableUntil && now > availableUntil)) status = 'closed';
   else if (availableFrom && now < availableFrom) status = 'upcoming';
-  return { allowed, status, availableFrom, availableUntil };
+  return { allowed, status, ...settings };
 };
 
 const assertAccess = (test, user, { graceMs = 0 } = {}) => {
@@ -79,14 +84,14 @@ const assertSchedule = (test) => {
       throw new ApiError(400, `${label}tugash vaqti ochilish vaqtidan keyin bo'lishi kerak`);
     }
   };
-  check('Test ', windowOf(test, null));
+  check('Test ', settingsOf(test, null));
 
   const seen = new Set();
   test.targetGrades.forEach((target) => {
     const label = gradeLabel(target);
     if (seen.has(label)) throw new ApiError(400, `${label} ikki marta tanlangan`);
     seen.add(label);
-    check(`${label}: `, windowOf(test, target));
+    check(`${label}: `, settingsOf(test, target));
   });
 };
 

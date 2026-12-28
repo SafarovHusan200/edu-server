@@ -199,11 +199,20 @@ router.delete('/:testId/questions/:qId', manager, questionId, controller.deleteQ
 
 /**
  * @swagger
+ * /psych-tests/{testId}/start:
+ *   parameters:
+ *     - { name: testId, in: path, required: true, schema: { type: string } }
+ *   post:
+ *     summary: Vaqti cheklangan testni boshlash yoki davom ettirish
+ *     tags: [PsychTests]
+ *     responses:
+ *       200: { description: "data.attempt: { _id, remainingMs }, data.questions" }
+ *       400: { description: "Test ochiq emas, urinishlar tugagan yoki vaqt cheklanmagan" }
  * /psych-tests/{testId}/submit:
  *   parameters:
  *     - { name: testId, in: path, required: true, schema: { type: string } }
  *   post:
- *     summary: Javoblarni topshirish (har bir savolga bittadan)
+ *     summary: Javoblarni topshirish (har bir savolga bittadan, vaqt tugagan bo'lsa borlari)
  *     tags: [PsychTests]
  *     requestBody:
  *       content:
@@ -248,6 +257,7 @@ router.delete('/:testId/questions/:qId', manager, questionId, controller.deleteQ
  *       200: { description: "data.result" }
  *       403: { $ref: '#/components/responses/Forbidden' }
  */
+router.post('/:testId/start', testId, controller.startTest);
 router.post('/:testId/submit', testId, submitValidation, validate, controller.submitTest);
 router.get('/:testId/results', manager, testId, resultsValidation, validate, controller.getTestResults);
 router.get('/:testId/results/:resultId', idParams('testId', 'resultId'), validate, controller.getResult);
