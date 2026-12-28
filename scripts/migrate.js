@@ -10,6 +10,7 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
 
+const { migrateQuizAttemptUniqueIndexes } = require('../src/migrations/quizAttemptUniqueIndexes');
 const { migrateRewardOrder } = require('../src/migrations/rewardOrder');
 const { migrateRichTextHtml } = require('../src/migrations/richTextHtml');
 
@@ -17,9 +18,13 @@ const MIGRATIONS = [
   {
     name: 'quiz-attempt-unique-indexes',
     run: async () => {
-      // Existing duplicates must be reconciled manually before deployment.
-      await require('../src/modules/quiz-attempts/quizAttempt.model').createIndexes();
-      return 'OK';
+      const r = await migrateQuizAttemptUniqueIndexes();
+      return (
+        `${r.renumbered} ta urinish qayta raqamlandi, ${r.closed} ta ortiqcha ochiq urinish yopildi` +
+        (r.doubleAwarded
+          ? `; ${r.doubleAwarded} ta holatda olmos ikki marta berilgan (o'zgartirilmadi)`
+          : '')
+      );
     },
   },
   {
