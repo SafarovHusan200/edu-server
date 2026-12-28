@@ -77,7 +77,7 @@ const definition = {
     schemas: {
       PsychTestInput: {
         type: 'object',
-        required: ['title', 'types'],
+        required: ['title'],
         properties: {
           title: { type: 'string', example: 'Kasblar testi (9-11 sinf)' },
           description: { type: 'string' },

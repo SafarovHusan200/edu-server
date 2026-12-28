@@ -7,6 +7,8 @@ const mongoose = require('mongoose');
 // Kod natijadagi scores Map'ining kaliti bo'ladi — Mongo kalitida "." va "$" ishlatib bo'lmaydi
 const TYPE_CODE_RE = /^[A-Z0-9_-]{1,10}$/;
 
+const MAX_TYPES = 30;
+
 const psychTypeSchema = new mongoose.Schema(
   {
     code: { type: String, required: true, trim: true, uppercase: true, match: TYPE_CODE_RE },
@@ -30,3 +32,4 @@ const psychTestSchema = new mongoose.Schema(
 
 module.exports = mongoose.model('PsychTest', psychTestSchema);
 module.exports.TYPE_CODE_RE = TYPE_CODE_RE;
+module.exports.MAX_TYPES = MAX_TYPES;

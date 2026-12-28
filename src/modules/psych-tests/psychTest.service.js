@@ -112,6 +112,7 @@ const deleteTest = async (testId, user) => {
 
 const assertQuestion = async (test, { order, optionA, optionB }, exceptId = null) => {
   const codes = test.types.map((t) => t.code);
+  if (!codes.length) throw new ApiError(400, "Avval testga tip qo'shing yoki savollarni Excel'dan yuklang");
   for (const { typeCode } of [optionA, optionB]) {
     if (!codes.includes(typeCode)) {
       throw new ApiError(400, `"${typeCode}" tipi testda yo'q. Mavjudlari: ${codes.join(', ')}`);
@@ -157,7 +158,7 @@ const deleteQuestion = async (testId, questionId, user) => {
 // Hammasi yoki hech narsa: bitta qatorda xato bo'lsa ham bazaga yozilmaydi
 const importQuestions = async (testId, user, buffer) => {
   const test = await findEditableTest(testId, user);
-  const { rows, errors } = parseQuestionsXlsx(buffer, test.types.map((t) => t.code));
+  const { rows, codes, errors } = parseQuestionsXlsx(buffer, test.types.map((t) => t.code));
   if (errors.length) return { added: 0, errors };
 
   const taken = await PsychTestQuestion.find({
@@ -172,12 +173,21 @@ const importQuestions = async (testId, user, buffer) => {
     };
   }
 
-  await withTransaction((session) =>
-    PsychTestQuestion.insertMany(
+  await withTransaction(async (session) => {
+    // Tipsiz test: tiplar fayldagi kodlardan yaraladi, nomini boshqaruvchi keyin yozadi
+    if (!test.types.length) {
+      const { matchedCount } = await PsychTest.updateOne(
+        { _id: test._id, 'types.0': { $exists: false } },
+        { $set: { types: codes.map((code) => ({ code, name: code })) } },
+        { session }
+      );
+      if (!matchedCount) throw new ApiError(409, "Test hozirgina o'zgartirildi. Faylni qayta yuklang");
+    }
+    await PsychTestQuestion.insertMany(
       rows.map((row) => ({ ...row, test: test._id })),
       { session }
-    )
-  ).catch(rethrowDuplicate);
+    );
+  }).catch(rethrowDuplicate);
   return { added: rows.length, errors: [] };
 };
 

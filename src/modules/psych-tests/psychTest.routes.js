@@ -161,7 +161,7 @@ router.get('/:testId/stats', manager, testId, statsValidation, validate, control
  *   post:
  *     summary: Savollarni Excel'dan yuklash
  *     tags: [PsychTests]
- *     description: "Ustunlar: order, optionA_label, optionA_type, optionB_label, optionB_type. Bitta xato bo'lsa ham hech narsa yozilmaydi"
+ *     description: "Ustunlar: order, optionA_label, optionA_type, optionB_label, optionB_type. Bitta xato bo'lsa ham hech narsa yozilmaydi. Testda tip bo'lmasa, tiplar fayldagi kodlardan yaratiladi (nomi = kodi)"
  *     requestBody:
  *       content:
  *         multipart/form-data:

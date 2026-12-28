@@ -580,7 +580,7 @@ Barcha endpointlar: teacher, admin, superadmin (student — 403). Teacher faqat 
 | GET | /psych-tests/:testId/results/:resultId | natija egasi, boshqaruvchi | Saqlangan natija (snapshot, qayta hisoblanmaydi) |
 | GET | /psych-tests/manage | boshqaruvchi | Barcha testlar, `questionCount` va `participants` bilan |
 | GET | /psych-tests/:testId/manage | boshqaruvchi | `{ test, questions }` — tiplar va `typeCode` bilan |
-| POST | /psych-tests | boshqaruvchi | `{ title, description?, isActive?, types: [{ code, name, description?, professions? }] }` |
+| POST | /psych-tests | boshqaruvchi | `{ title, description?, isActive?, types?: [{ code, name, description?, professions? }] }`. `types` bo'lmasa, birinchi Excel import tiplarni fayldan yaratadi (nomi = kodi) |
 | PUT | /psych-tests/:testId | egasi | Yuborilmagan maydon o'zgarmaydi. Savollarda ishlatilgan tip kodini o'chirib bo'lmaydi (400) |
 | DELETE | /psych-tests/:testId | egasi | Test va savollari o'chadi, natijalar qoladi |
 | POST | /psych-tests/:testId/questions | egasi | `{ order, optionA: { label, typeCode }, optionB: { label, typeCode } }` |

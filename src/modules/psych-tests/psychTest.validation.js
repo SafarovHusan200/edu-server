@@ -2,7 +2,7 @@
 
 const { body, param, query } = require('express-validator');
 const User = require('../users/user.model');
-const { TYPE_CODE_RE } = require('./psychTest.model');
+const { TYPE_CODE_RE, MAX_TYPES } = require('./psychTest.model');
 
 const GRADE_LETTERS = User.schema.path('grade.letter').enumValues.filter(Boolean);
 
@@ -30,9 +30,11 @@ const testValidation = ({ partial }) => {
 
     body('isActive').optional().isBoolean({ strict: true }).withMessage("isActive true yoki false bo'lishi kerak"),
 
-    field('types')
-      .isArray({ min: 2, max: 30 })
-      .withMessage("Testda 2-30 ta tip bo'lishi kerak")
+    // Bo'sh yoki yuborilmasa: tiplar birinchi Excel import paytida fayldan olinadi
+    body('types')
+      .optional()
+      .custom((types) => Array.isArray(types) && types.length !== 1 && types.length <= MAX_TYPES)
+      .withMessage(`Testda 2-${MAX_TYPES} ta tip bo'lishi kerak`)
       .bail()
       .custom((types) => {
         const codes = types.map((t) => String(t?.code ?? '').trim().toUpperCase());

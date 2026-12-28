@@ -162,6 +162,29 @@ describe('Psixologik testlar: Excel import', () => {
     expect(await PsychTestQuestion.countDocuments({ test: id })).toBe(2);
   });
 
+  test("tipsiz testga tiplar fayldan olinadi, keyingi fayl shu tiplarga tekshiriladi", async () => {
+    const { token } = await psychologist();
+    const created = await call('post', '', token, { title: 'Tipsiz' });
+    expect(created.status).toBe(201);
+    const id = created.body.data.test._id;
+    expect((await call('post', `/${id}/questions`, token, question(1))).status).toBe(400);
+
+    // xato kod (kirillcha) va bitta tip: na savol, na tip yoziladi
+    const cyrillic = await upload(id, token, xlsx([HEADER, [1, 'a', 'Х', 'b', 'Y']]));
+    expect(cyrillic.status).toBe(422);
+    expect(cyrillic.body.errors[0].field).toBe('2-qator, optionA_type');
+    expect((await upload(id, token, xlsx([HEADER, [1, 'a', 'X', 'b', 'x']]))).status).toBe(422);
+    expect((await PsychTest.findById(id)).types).toHaveLength(0);
+
+    expect((await upload(id, token, xlsx([HEADER, [1, 'a', 'x', 'b', 'Y'], [2, 'c', 'Z', 'd', 'X']]))).status).toBe(201);
+    const { test, questions } = (await call('get', `/${id}/manage`, token)).body.data;
+    expect(test.types.map((t) => [t.code, t.name])).toEqual([['X', 'X'], ['Y', 'Y'], ['Z', 'Z']]);
+    expect(questions).toHaveLength(2);
+
+    expect((await upload(id, token, xlsx([HEADER, [3, 'a', 'X', 'b', 'Q']]))).status).toBe(422);
+    expect((await call('put', `/${id}`, token, { types: [] })).status).toBe(400);
+  });
+
   test('ustun nomi xato bo\'lsa qaysi ustun ekani aytiladi', async () => {
     const { token } = await psychologist();
     const id = await createTest(token);

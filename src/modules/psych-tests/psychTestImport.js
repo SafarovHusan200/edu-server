@@ -2,6 +2,7 @@
 // Excel (.xlsx) fayldan savollarni o'qish. Faqat o'qiydi va tekshiradi — bazaga yozmaydi.
 
 const XLSX = require('xlsx');
+const { TYPE_CODE_RE, MAX_TYPES } = require('./psychTest.model');
 
 const COLUMNS = ['order', 'optionA_label', 'optionA_type', 'optionB_label', 'optionB_type'];
 const MAX_ROWS = 500;
@@ -11,12 +12,12 @@ const text = (value) => String(value ?? '').trim();
 
 /**
  * @param {Buffer} buffer
- * @param {string[]} typeCodes — testdagi tip kodlari
- * @returns {{ rows: object[], errors: { field: string, message: string }[] }}
+ * @param {string[]} typeCodes — testdagi tip kodlari; bo'sh bo'lsa kodlar fayldan olinadi
+ * @returns {{ rows: object[], codes: string[], errors: { field: string, message: string }[] }}
  *   errors bo'sh bo'lmasa hech bir qator import qilinmasligi kerak
  */
 const parseQuestionsXlsx = (buffer, typeCodes) => {
-  const fail = (message) => ({ rows: [], errors: [{ field: 'file', message }] });
+  const fail = (message) => ({ rows: [], codes: [], errors: [{ field: 'file', message }] });
 
   // .xlsx — zip arxiv ("PK"). Aks holda XLSX.read oddiy matnni ham CSV deb o'qib yuboradi
   if (buffer.subarray(0, 2).toString('latin1') !== 'PK') return fail("Fayl .xlsx formatida emas");
@@ -40,6 +41,7 @@ const parseQuestionsXlsx = (buffer, typeCodes) => {
   }
   const indexOf = Object.fromEntries(COLUMNS.map((name) => [name, header.indexOf(name.toLowerCase())]));
 
+  const fromFile = typeCodes.length === 0;
   const codes = new Set(typeCodes);
   const rowByOrder = new Map();
   const rows = [];
@@ -67,7 +69,10 @@ const parseQuestionsXlsx = (buffer, typeCodes) => {
       const typeCode = get(`option${side}_type`).toUpperCase();
       if (!label) add(`option${side}_label`, "bo'sh");
       else if (label.length > MAX_LABEL) add(`option${side}_label`, `${MAX_LABEL} belgidan oshmasin`);
-      if (!codes.has(typeCode)) {
+      if (fromFile) {
+        if (TYPE_CODE_RE.test(typeCode)) codes.add(typeCode);
+        else add(`option${side}_type`, "1-10 ta lotin harfi yoki raqam bo'lishi kerak (masalan R)");
+      } else if (!codes.has(typeCode)) {
         add(
           `option${side}_type`,
           `"${typeCode}" tipi testda yo'q. Mavjudlari (lotin harfida): ${typeCodes.join(', ')}`
@@ -81,7 +86,10 @@ const parseQuestionsXlsx = (buffer, typeCodes) => {
 
   if (rows.length > MAX_ROWS) return fail(`Bitta faylda ko'pi bilan ${MAX_ROWS} ta savol bo'lishi mumkin`);
   if (!rows.length) return fail("Faylda savol yo'q");
-  return { rows, errors };
+  if (fromFile && !errors.length && (codes.size < 2 || codes.size > MAX_TYPES)) {
+    return fail(`Faylda 2-${MAX_TYPES} xil tip bo'lishi kerak, hozir: ${codes.size}`);
+  }
+  return { rows, codes: [...codes], errors };
 };
 
 module.exports = { parseQuestionsXlsx, COLUMNS };
