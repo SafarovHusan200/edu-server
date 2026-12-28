@@ -87,7 +87,7 @@ const getActiveTests = asyncHandler(async (req, res) => {
 });
 
 const getTestForStudent = asyncHandler(async (req, res) => {
-  send(res, 200, 'Test savollari', await psychTestService.getTestForStudent(req.params.testId));
+  send(res, 200, 'Test savollari', await psychTestService.getTestForStudent(req.params.testId, req.user));
 });
 
 const submitTest = asyncHandler(async (req, res) => {

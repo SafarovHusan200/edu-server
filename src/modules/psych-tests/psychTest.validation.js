@@ -1,13 +1,17 @@
 // src/modules/psych-tests/psychTest.validation.js
 
 const { body, param, query } = require('express-validator');
-const User = require('../users/user.model');
-const { TYPE_CODE_RE, MAX_TYPES } = require('./psychTest.model');
-
-const GRADE_LETTERS = User.schema.path('grade.letter').enumValues.filter(Boolean);
+const { TYPE_CODE_RE, MAX_TYPES, GRADE_LETTERS } = require('./psychTest.model');
 
 const idParams = (...names) =>
   names.map((name) => param(name).isMongoId().withMessage(`${name} noto'g'ri formatda`));
+
+// null — cheklov yo'q. Masalan: "2027-01-10T09:00:00+05:00"
+const dateField = (name, label) =>
+  body(name)
+    .optional({ values: 'null' })
+    .isISO8601({ strict: true })
+    .withMessage(`${label} sana-vaqt formatida bo'lishi kerak`);
 
 // POST va PUT uchun umumiy; PUT'da yuborilmagan maydon o'zgarishsiz qoladi
 const testValidation = ({ partial }) => {
@@ -29,6 +33,25 @@ const testValidation = ({ partial }) => {
       .withMessage('Tavsif 2000 belgidan oshmasin'),
 
     body('isActive').optional().isBoolean({ strict: true }).withMessage("isActive true yoki false bo'lishi kerak"),
+
+    dateField('availableFrom', 'Ochilish vaqti'),
+    dateField('availableUntil', 'Tugash vaqti'),
+
+    body('targetGrades')
+      .optional()
+      .isArray({ max: 100 })
+      .withMessage("targetGrades ko'pi bilan 100 ta sinfdan iborat massiv bo'lsin"),
+    body('targetGrades.*.number')
+      .isInt({ min: 1, max: 11 })
+      .withMessage("Sinf 1-11 oralig'ida bo'lishi kerak")
+      .toInt(),
+    body('targetGrades.*.letter')
+      .customSanitizer((letter) => letter || null)
+      .optional({ values: 'null' })
+      .isIn(GRADE_LETTERS)
+      .withMessage(`Sinf harfi ${GRADE_LETTERS.join(', ')} dan biri bo'lishi kerak`),
+    dateField('targetGrades.*.availableFrom', 'Sinfning ochilish vaqti'),
+    dateField('targetGrades.*.availableUntil', 'Sinfning tugash vaqti'),
 
     // Bo'sh yoki yuborilmasa: tiplar birinchi Excel import paytida fayldan olinadi
     body('types')

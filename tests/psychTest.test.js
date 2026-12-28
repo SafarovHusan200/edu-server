@@ -318,6 +318,76 @@ describe('Psixologik testlar: topshirish va natija', () => {
   });
 });
 
+describe('Psixologik testlar: sinf va muddat', () => {
+  const HOUR = 3600 * 1000;
+  const at = (hours) => new Date(Date.now() + hours * HOUR).toISOString();
+
+  test("faqat tanlangan sinf ko'radi va topshiradi, bo'sh bo'lsa hamma", async () => {
+    const { token } = await psychologist();
+    const id = await createTest(token, [question(1)]);
+    const { token: a9 } = await createUser({ grade: { number: 9, letter: 'A' } });
+    const { token: b9 } = await createUser({ grade: { number: 9, letter: 'B' } });
+    const { token: a10 } = await createUser({ grade: { number: 10, letter: 'A' } });
+    const count = async (t) => (await call('get', '', t)).body.data.tests.length;
+    expect([await count(a9), await count(a10)]).toEqual([1, 1]);
+    const answers = await answerAll(id, a10, () => 'A');
+
+    const put = await call('put', `/${id}`, token, { targetGrades: [{ number: 9, letter: 'A' }, { number: 11, letter: '' }] });
+    expect(put.status).toBe(200);
+    expect(put.body.data.test.types).toHaveLength(3);
+    expect([await count(a9), await count(b9), await count(a10)]).toEqual([1, 0, 0]);
+    expect((await call('get', `/${id}`, a10)).status).toBe(403);
+    expect((await call('post', `/${id}/submit`, a10, { answers })).status).toBe(403);
+    expect((await call('post', `/${id}/submit`, a9, { answers })).status).toBe(201);
+    expect((await call('get', `/${id}`, token)).status).toBe(200); // psixolog o'zi ko'ra oladi
+    expect(JSON.stringify((await call('get', '', a9)).body)).not.toContain('targetGrades');
+
+    // topshirgan o'quvchi sinfdan chiqarilsa ham natijasini topadi, lekin qayta topshira olmaydi
+    await call('put', `/${id}`, token, { targetGrades: [{ number: 11 }] });
+    expect((await call('get', '', a9)).body.data.tests[0]).toMatchObject({ status: 'closed' });
+  });
+
+  test('ochilish vaqti va muddat, sinfning o\'z vaqti ustun, muddatdan keyin 1 soat imkon', async () => {
+    const { token } = await psychologist();
+    const id = await createTest(token, [question(1)]);
+    const { token: a9 } = await createUser({ grade: { number: 9, letter: 'A' } });
+    const { token: b9 } = await createUser({ grade: { number: 9, letter: 'B' } });
+    const answers = await answerAll(id, a9, () => 'A');
+    const set = async (body) => expect((await call('put', `/${id}`, token, body)).status).toBe(200);
+    const statusOf = async (t) => (await call('get', '', t)).body.data.tests[0].status;
+    const submit = async (t) => (await call('post', `/${id}/submit`, t, { answers })).status;
+
+    // 9-A yozuvi butun 9-sinf yozuvidan ustun, tartibi muhim emas
+    await set({ availableFrom: at(1), targetGrades: [{ number: 9 }, { number: 9, letter: 'A', availableFrom: at(-1) }] });
+    expect([await statusOf(a9), await statusOf(b9)]).toEqual(['open', 'upcoming']);
+    const early = await call('get', `/${id}`, b9);
+    expect(early.status).toBe(400);
+    expect(early.body.message).toContain('hali ochilmagan');
+    expect([await submit(b9), await submit(a9)]).toEqual([400, 201]);
+
+    await set({ availableFrom: null, availableUntil: at(-0.5), targetGrades: [] });
+    expect(await statusOf(b9)).toBe('closed');
+    expect((await call('get', `/${id}`, b9)).status).toBe(400);
+    expect(await submit(b9)).toBe(201);
+    await set({ availableUntil: at(-1.1) });
+    expect(await submit(b9)).toBe(400);
+  });
+
+  test("noto'g'ri oraliq, sinf va takror rad etiladi", async () => {
+    const { token } = await psychologist();
+    const id = await createTest(token);
+    const put = async (body) => (await call('put', `/${id}`, token, body)).status;
+    expect(await put({ availableFrom: at(2), availableUntil: at(1) })).toBe(400);
+    expect(await put({ availableUntil: at(1), targetGrades: [{ number: 9, availableFrom: at(2) }] })).toBe(400);
+    expect(await put({ targetGrades: [{ number: 9 }, { number: 9, letter: null }] })).toBe(400);
+    expect(await put({ targetGrades: [{ number: 12 }] })).toBe(422);
+    expect(await put({ targetGrades: [{ number: 9, letter: 'Z' }] })).toBe(422);
+    expect(await put({ availableUntil: 'ertaga' })).toBe(422);
+    expect((await call('post', '', token, { title: 'Test', availableFrom: at(2), availableUntil: at(1) })).status).toBe(400);
+    expect((await PsychTest.findById(id)).targetGrades).toHaveLength(0);
+  });
+});
+
 test('seed: 6 tip, 42 savol, ikkinchi marta takrorlanmaydi, topshirsa bo\'ladi', async () => {
   const { user } = await createUser({ role: 'admin' });
   const { token: student } = await createUser({ grade: { number: 9, letter: 'A' } });

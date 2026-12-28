@@ -4,12 +4,14 @@ const PsychTest = require('./psychTest.model');
 const PsychTestQuestion = require('./psychTestQuestion.model');
 const PsychTestResult = require('./psychTestResult.model');
 const scorePsychTest = require('./scorePsychTest');
+const { getAccess, assertAccess, assertSchedule, SUBMIT_GRACE_MS } = require('./psychTestSchedule');
 const { parseQuestionsXlsx } = require('./psychTestImport');
 const ApiError = require('../../utils/ApiError');
 const pick = require('../../utils/pick');
 const { withTransaction } = require('../../utils/transaction');
 
-const TEST_FIELDS = ['title', 'description', 'types', 'isActive'];
+const SCHEDULE_FIELDS = ['targetGrades', 'availableFrom', 'availableUntil'];
+const TEST_FIELDS = ['title', 'description', 'types', 'isActive', ...SCHEDULE_FIELDS];
 
 const isAdmin = (user) => user.role === 'admin' || user.role === 'superadmin';
 const isManager = (user) =>
@@ -47,8 +49,11 @@ const countQuestions = async (testIds) => {
 
 // ─────────────── Boshqaruv ───────────────
 
-const createTest = (user, data) =>
-  PsychTest.create({ ...pick(data, TEST_FIELDS), createdBy: user._id });
+const createTest = async (user, data) => {
+  const test = new PsychTest({ ...pick(data, TEST_FIELDS), createdBy: user._id });
+  assertSchedule(test);
+  return test.save();
+};
 
 const getManageTests = async () => {
   const tests = await PsychTest.find().populate('createdBy', 'name role').sort({ createdAt: -1 }).lean();
@@ -97,6 +102,7 @@ const updateTest = async (testId, user, data) => {
   }
 
   Object.assign(test, pick(data, TEST_FIELDS));
+  assertSchedule(test);
   await test.save();
   return test;
 };
@@ -227,7 +233,7 @@ const getStats = async (testId, { grade, gradeLetter }) => {
 
 const getActiveTests = async (user) => {
   const tests = await PsychTest.find({ isActive: true })
-    .select('title description createdAt')
+    .select(['title', 'description', 'createdAt', ...SCHEDULE_FIELDS])
     .sort({ createdAt: -1 })
     .lean();
   const ids = tests.map((t) => t._id);
@@ -244,12 +250,21 @@ const getActiveTests = async (user) => {
   );
 
   return tests
-    .map((t) => ({
-      ...t,
-      questionCount: counts.get(String(t._id)) ?? 0,
-      lastResult: lastByTest.get(String(t._id)) ?? null,
-    }))
-    .filter((t) => t.questionCount > 0);
+    .map(({ targetGrades, ...t }) => {
+      const { allowed, ...access } = getAccess({ ...t, targetGrades }, user);
+      return {
+        allowed,
+        test: {
+          ...t,
+          ...access,
+          questionCount: counts.get(String(t._id)) ?? 0,
+          lastResult: lastByTest.get(String(t._id)) ?? null,
+        },
+      };
+    })
+    // Sinfi o'zgargan o'quvchi avval topshirgan testining natijasini yo'qotmasin
+    .filter(({ allowed, test }) => test.questionCount > 0 && (allowed || test.lastResult))
+    .map(({ test }) => test);
 };
 
 const findActiveTest = async (testId) => {
@@ -259,8 +274,9 @@ const findActiveTest = async (testId) => {
 };
 
 // typeCode va tiplar javobga kirmaydi — o'quvchi qaysi javob nimaga ball berishini bilmasin
-const getTestForStudent = async (testId) => {
+const getTestForStudent = async (testId, user) => {
   const test = await findActiveTest(testId);
+  assertAccess(test, user);
   const questions = await PsychTestQuestion.find({ test: test._id })
     .select('order optionA.label optionB.label')
     .sort({ order: 1 })
@@ -273,6 +289,7 @@ const getTestForStudent = async (testId) => {
 
 const submitTest = async (testId, user, answers) => {
   const test = await findActiveTest(testId);
+  assertAccess(test, user, { graceMs: SUBMIT_GRACE_MS });
   const { scores, topTypeCode, ranked } = await scorePsychTest(test._id, answers);
 
   return PsychTestResult.create({

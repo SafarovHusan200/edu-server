@@ -82,6 +82,22 @@ const definition = {
           title: { type: 'string', example: 'Kasblar testi (9-11 sinf)' },
           description: { type: 'string' },
           isActive: { type: 'boolean', default: true },
+          availableFrom: { type: 'string', format: 'date-time', nullable: true, description: 'Umumiy ochilish vaqti' },
+          availableUntil: { type: 'string', format: 'date-time', nullable: true, description: 'Umumiy tugash vaqti' },
+          targetGrades: {
+            type: 'array',
+            description: "Bo'sh — hamma sinfga. Vaqt berilmasa umumiysi ishlaydi",
+            items: {
+              type: 'object',
+              required: ['number'],
+              properties: {
+                number: { type: 'integer', minimum: 1, maximum: 11 },
+                letter: { type: 'string', nullable: true, description: 'null — barcha parallellar' },
+                availableFrom: { type: 'string', format: 'date-time', nullable: true },
+                availableUntil: { type: 'string', format: 'date-time', nullable: true },
+              },
+            },
+          },
           types: {
             type: 'array',
             minItems: 2,
