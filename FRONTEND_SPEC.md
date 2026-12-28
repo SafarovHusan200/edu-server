@@ -569,6 +569,25 @@ Barcha endpointlar: teacher, admin, superadmin (student — 403). Teacher faqat 
 - HTML matnda rasm faqat `<img src="/uploads/board-lessons/...">` (upload-image natijasi), ko'pi bilan 3 ta; base64 (`data:image`) va tashqi havola rad etiladi. Saqlashda HTML tozalanadi (ruxsat etilgan teglar/uslublar: src/utils/richText.js), `font-size` olib tashlanadi.
 - 422 xatolarida `field`: `title`, `slides`, `slides[2]` (butun slayd bo'yicha), `slides[2].image`, `exercises[0].options`, `exercises[0].correctIndex` va h.k. — `slides[i]`/`exercises[i]` prefiksi bo'yicha xatoni tegishli kartaga bog'lang.
 
+### Psych Tests (`/psych-tests`) — psixologik / kasbga yo'naltirish testlari (A/B juftliklar)
+"Boshqaruvchi" = admin, superadmin yoki `subRole: "psychologist"` bo'lgan teacher. "Egasi" = testni yaratgan psixolog yoki istalgan admin/superadmin.
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | /psych-tests | login | Faol testlar: `tests: [{ _id, title, description, questionCount, lastResult: { _id, createdAt } \| null }]` |
+| GET | /psych-tests/:testId | login | `{ test, questions: [{ _id, order, optionA: { label }, optionB: { label } }] }` — `typeCode` berilmaydi |
+| POST | /psych-tests/:testId/submit | login | `{ answers: [{ question, choice: "A"\|"B" }] }`, har bir savolga bittadan → `result: { scores, topTypeCode, ranked }` |
+| GET | /psych-tests/:testId/results/:resultId | natija egasi, boshqaruvchi | Saqlangan natija (snapshot, qayta hisoblanmaydi) |
+| GET | /psych-tests/manage | boshqaruvchi | Barcha testlar, `questionCount` va `participants` bilan |
+| GET | /psych-tests/:testId/manage | boshqaruvchi | `{ test, questions }` — tiplar va `typeCode` bilan |
+| POST | /psych-tests | boshqaruvchi | `{ title, description?, isActive?, types: [{ code, name, description?, professions? }] }` |
+| PUT | /psych-tests/:testId | egasi | Yuborilmagan maydon o'zgarmaydi. Savollarda ishlatilgan tip kodini o'chirib bo'lmaydi (400) |
+| DELETE | /psych-tests/:testId | egasi | Test va savollari o'chadi, natijalar qoladi |
+| POST | /psych-tests/:testId/questions | egasi | `{ order, optionA: { label, typeCode }, optionB: { label, typeCode } }` |
+| PUT, DELETE | /psych-tests/:testId/questions/:qId | egasi | Savolni tahrirlash / o'chirish |
+| POST | /psych-tests/:testId/questions/bulk-import | egasi | multipart `file` (.xlsx, ≤1 MB, ≤500 savol). Ustunlar: `order, optionA_label, optionA_type, optionB_label, optionB_type`. Xato bo'lsa 422, hech narsa yozilmaydi |
+| GET | /psych-tests/:testId/stats?grade&gradeLetter | boshqaruvchi | `{ participants, types: [{ code, name, topCount, avgScore }] }` — har bir o'quvchining oxirgi natijasi |
+
 ## 6. Out of Scope (deliberately not covered here)
 
 - Vizual dizayn: rang palitra, shrift, logotip, komponent kutubxonasi tanlovi — bularni

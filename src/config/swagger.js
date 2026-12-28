@@ -62,6 +62,7 @@ const definition = {
       description:
         "Super-ustoz → Zakovat (doska): savollar to'plamlari. Jamoalar va ballar faqat o'yin paytida doskada yuritiladi",
     },
+    { name: 'PsychTests', description: "Psixologik va kasbga yo'naltirish testlari (A/B juftliklar)" },
   ],
   components: {
     securitySchemes: {
@@ -74,6 +75,46 @@ const definition = {
       },
     },
     schemas: {
+      PsychTestInput: {
+        type: 'object',
+        required: ['title', 'types'],
+        properties: {
+          title: { type: 'string', example: 'Kasblar testi (9-11 sinf)' },
+          description: { type: 'string' },
+          isActive: { type: 'boolean', default: true },
+          types: {
+            type: 'array',
+            minItems: 2,
+            items: {
+              type: 'object',
+              required: ['code', 'name'],
+              properties: {
+                code: { type: 'string', example: 'R' },
+                name: { type: 'string', example: 'Realistik tip' },
+                description: { type: 'string' },
+                professions: { type: 'array', items: { type: 'string' }, example: ['Muhandis'] },
+              },
+            },
+          },
+        },
+      },
+      PsychQuestionInput: {
+        type: 'object',
+        required: ['order', 'optionA', 'optionB'],
+        properties: Object.fromEntries([
+          ['order', { type: 'integer', minimum: 1 }],
+          ...['optionA', 'optionB'].map((side) => [
+            side,
+            {
+              type: 'object',
+              properties: {
+                label: { type: 'string', example: 'Muhandis' },
+                typeCode: { type: 'string', example: 'R' },
+              },
+            },
+          ]),
+        ]),
+      },
       SuccessResponse: {
         type: 'object',
         properties: {

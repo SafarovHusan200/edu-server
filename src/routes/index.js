@@ -30,6 +30,7 @@ const parentRoutes = require('../modules/parents/parent.routes');
 const toolUsageRoutes = require('../modules/tool-usage/toolUsage.routes');
 const monitoringRoutes = require('../modules/monitoring/monitoring.routes');
 const reportRoutes = require('../modules/reports/report.routes');
+const psychTestRoutes = require('../modules/psych-tests/psychTest.routes');
 
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
@@ -58,5 +59,6 @@ router.use('/parents', parentRoutes);
 router.use('/tool-usage', toolUsageRoutes);
 router.use('/monitoring', monitoringRoutes);
 router.use('/reports', reportRoutes);
+router.use('/psych-tests', psychTestRoutes);
 
 module.exports = router;
