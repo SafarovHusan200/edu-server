@@ -16,6 +16,7 @@ const {
   questionValidation,
   submitValidation,
   statsValidation,
+  resultsValidation,
 } = require('./psychTest.validation');
 
 // Excel xotirada o'qiladi, diskka yozilmaydi. Tur brauzer yuborgan mimetype'dan emas (Excel
@@ -131,7 +132,7 @@ router.get('/manage', manager, controller.getManageTests);
  *       - { name: grade, in: query, schema: { type: integer, minimum: 1, maximum: 11 } }
  *       - { name: gradeLetter, in: query, schema: { type: string } }
  *     responses:
- *       200: { description: "data.participants, data.types: [{ code, name, topCount, avgScore }]" }
+ *       200: { description: "data.participants, data.types: [{ code, name, topCount, avgScore }], data.canViewResults" }
  *       403: { $ref: '#/components/responses/Forbidden' }
  */
 router.get('/:testId', testId, controller.getTestForStudent);
@@ -220,18 +221,35 @@ router.delete('/:testId/questions/:qId', manager, questionId, controller.deleteQ
  *     responses:
  *       201: { description: "data.result — scores, topTypeCode, ranked" }
  *       400: { description: "Javob yetishmaydi yoki test o'zgargan" }
+ * /psych-tests/{testId}/results:
+ *   parameters:
+ *     - { name: testId, in: path, required: true, schema: { type: string } }
+ *   get:
+ *     summary: O'quvchilar ro'yxati, har birining oxirgi natijasi bilan
+ *     tags: [PsychTests]
+ *     description: "Ruxsat: admin, superadmin yoki testni yaratgan psixolog"
+ *     parameters:
+ *       - { name: grade, in: query, schema: { type: integer, minimum: 1, maximum: 11 } }
+ *       - { name: gradeLetter, in: query, schema: { type: string } }
+ *       - { name: search, in: query, schema: { type: string }, description: "O'quvchi ismi" }
+ *       - { name: page, in: query, schema: { type: integer } }
+ *       - { name: limit, in: query, schema: { type: integer, maximum: 100 } }
+ *     responses:
+ *       200: { description: "data.results: [{ _id, student, grade, ranked, createdAt }], data.meta" }
+ *       403: { $ref: '#/components/responses/Forbidden' }
  * /psych-tests/{testId}/results/{resultId}:
  *   parameters:
  *     - { name: testId, in: path, required: true, schema: { type: string } }
  *     - { name: resultId, in: path, required: true, schema: { type: string } }
  *   get:
- *     summary: Natijani qayta ko'rish (egasi yoki boshqaruvchi)
+ *     summary: Natijani qayta ko'rish (topshirgan o'quvchi, testni yaratgan psixolog, admin)
  *     tags: [PsychTests]
  *     responses:
  *       200: { description: "data.result" }
  *       403: { $ref: '#/components/responses/Forbidden' }
  */
 router.post('/:testId/submit', testId, submitValidation, validate, controller.submitTest);
+router.get('/:testId/results', manager, testId, resultsValidation, validate, controller.getTestResults);
 router.get('/:testId/results/:resultId', idParams('testId', 'resultId'), validate, controller.getResult);
 
 module.exports = router;

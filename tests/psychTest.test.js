@@ -266,11 +266,20 @@ describe('Psixologik testlar: topshirish va natija', () => {
     await call('put', `/${id}/questions/${q._id}`, token, question(1, 'Z', 'Z'));
     await call('put', `/${id}`, token, { types: TYPES.map((t) => ({ ...t, name: 'Yangi' })) });
     expect((await view(student)).body.data.result).toEqual(before);
+    const { token: otherPsychologist } = await psychologist();
+    const { token: admin } = await createUser({ role: 'admin' });
+    const statuses = async () => [
+      (await view(stranger)).status,
+      (await view(otherPsychologist)).status,
+      (await view(token)).status,
+      (await view(admin)).status,
+    ];
+    expect(await statuses()).toEqual([403, 403, 200, 200]);
+
+    // Test o'chsa kim yaratgani ham noma'lum: natija o'quvchining o'ziga va adminga qoladi
     await call('delete', `/${id}`, token);
     expect((await view(student)).body.data.result).toEqual(before);
-
-    expect((await view(stranger)).status).toBe(403);
-    expect((await view(token)).status).toBe(200);
+    expect(await statuses()).toEqual([403, 403, 403, 200]);
   });
 
   test("chala, takror, begona va yaroqsiz javoblar rad etiladi", async () => {
@@ -386,6 +395,51 @@ describe('Psixologik testlar: sinf va muddat', () => {
     expect((await call('post', '', token, { title: 'Test', availableFrom: at(2), availableUntil: at(1) })).status).toBe(400);
     expect((await PsychTest.findById(id)).targetGrades).toHaveLength(0);
   });
+});
+
+test("o'quvchilar natijalari: faqat egasi va admin, oxirgi natija, filtr, qidiruv, sahifa", async () => {
+  const { user: owner, token } = await psychologist();
+  const id = await createTest(token, [question(1)]);
+  const make = (name, number, letter) => createUser({ name, grade: { number, letter } });
+  const { token: ali } = await make('Ali Valiyev', 9, 'A');
+  const { token: bek } = await make('Bek (Aliyev)', 9, 'B');
+  const { user: gone, token: goneToken } = await make('Ketgan', 10, 'A');
+  const submit = async (t, choice) =>
+    (await call('post', `/${id}/submit`, t, { answers: await answerAll(id, t, () => choice) })).body.data.result._id;
+  await submit(ali, 'A');
+  const last = await submit(ali, 'B');
+  await submit(bek, 'A');
+  await submit(goneToken, 'A');
+  await submit(token, 'A'); // psixologning o'zi ro'yxatga kirmaydi
+  await gone.deleteOne();
+
+  const list = (qs, t = token) => call('get', `/${id}/results${qs}`, t);
+  const { token: other } = await psychologist();
+  const { token: teacher } = await createUser({ role: 'teacher' });
+  const { token: admin } = await createUser({ role: 'admin' });
+  for (const t of [other, teacher, ali]) expect((await list('', t)).status).toBe(403);
+  expect((await list('', admin)).status).toBe(200);
+  const canView = async (t) => (await call('get', `/${id}/stats`, t)).body.data.canViewResults;
+  expect([await canView(token), await canView(other), await canView(admin)]).toEqual([true, false, true]);
+
+  const { results, meta } = (await list('')).body.data;
+  expect(meta.total).toBe(3);
+  expect(results.map((r) => r.student?.name ?? null)).toEqual(['Ali Valiyev', 'Bek (Aliyev)', null]);
+  expect(results[0]).toMatchObject({ _id: last, grade: { number: 9, letter: 'A' } });
+  expect(results[0].ranked[0]).toEqual({ code: 'Y', name: 'Igrek', score: 1 });
+
+  const names = async (qs) => (await list(qs)).body.data.results.map((r) => r.student?.name);
+  expect(await names('?grade=9&gradeLetter=B')).toEqual(['Bek (Aliyev)']);
+  expect(await names('?search=ALI')).toHaveLength(2);
+  expect(await names('?search=(')).toEqual(['Bek (Aliyev)']);
+  expect(await names('?limit=1&page=2')).toEqual(['Bek (Aliyev)']);
+  expect((await list('?grade=99')).status).toBe(422);
+
+  // Sub-roli olib tashlangan o'qituvchi o'zi yaratgan testning natijalarini ham ko'rmaydi
+  owner.subRole = null;
+  await owner.save();
+  expect((await list('')).status).toBe(403);
+  expect((await call('get', `/${id}/results/${last}`, token)).status).toBe(403);
 });
 
 test('seed: 6 tip, 42 savol, ikkinchi marta takrorlanmaydi, topshirsa bo\'ladi', async () => {

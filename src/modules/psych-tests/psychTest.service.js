@@ -8,7 +8,10 @@ const { getAccess, assertAccess, assertSchedule, SUBMIT_GRACE_MS } = require('./
 const { parseQuestionsXlsx } = require('./psychTestImport');
 const ApiError = require('../../utils/ApiError');
 const pick = require('../../utils/pick');
+const User = require('../users/user.model');
 const { withTransaction } = require('../../utils/transaction');
+const { getPagination, buildMeta } = require('../../utils/paginate');
+const { escapeRegex } = require('../../utils/escapeRegex');
 
 const SCHEDULE_FIELDS = ['targetGrades', 'availableFrom', 'availableUntil'];
 const TEST_FIELDS = ['title', 'description', 'types', 'isActive', ...SCHEDULE_FIELDS];
@@ -22,6 +25,11 @@ const findTest = async (testId) => {
   if (!test) throw new ApiError(404, 'Test topilmadi');
   return test;
 };
+
+// Har bir o'quvchining natijasi — shaxsiy ma'lumot: uni testni yaratgan psixolog va adminlargina
+// ko'radi. Umumiy statistika esa barcha boshqaruvchilarga ochiq. test null — o'chirilgan test
+const canViewResults = (test, user) =>
+  isAdmin(user) || (isManager(user) && Boolean(test) && String(test.createdBy) === String(user._id));
 
 // Psixolog faqat o'zi yaratgan testni (va uning savollarini) o'zgartiradi, admin — hammasini
 const findEditableTest = async (testId, user) => {
@@ -197,12 +205,16 @@ const importQuestions = async (testId, user, buffer) => {
   return { added: rows.length, errors: [] };
 };
 
-// Har bir o'quvchining faqat OXIRGI natijasi olinadi — qayta topshirgan ikki marta sanalmaydi
-const getStats = async (testId, { grade, gradeLetter }) => {
-  const test = await findTest(testId);
+const resultsMatch = (test, { grade, gradeLetter }) => ({
+  test: test._id,
+  'grade.number': grade ? Number(grade) : { $ne: null },
+  ...(gradeLetter && { 'grade.letter': gradeLetter }),
+});
 
-  const match = { test: test._id, 'grade.number': grade ? Number(grade) : { $ne: null } };
-  if (gradeLetter) match['grade.letter'] = gradeLetter;
+// Har bir o'quvchining faqat OXIRGI natijasi olinadi — qayta topshirgan ikki marta sanalmaydi
+const getStats = async (testId, user, filters) => {
+  const test = await findTest(testId);
+  const match = resultsMatch(test, filters);
 
   const results = await PsychTestResult.aggregate([
     { $match: match },
@@ -226,7 +238,44 @@ const getStats = async (testId, { grade, gradeLetter }) => {
     };
   });
 
-  return { test: { _id: test._id, title: test.title }, participants: results.length, types };
+  return {
+    test: { _id: test._id, title: test.title },
+    participants: results.length,
+    types,
+    canViewResults: canViewResults(test, user),
+  };
+};
+
+// O'quvchilar ro'yxati oxirgi natijasi bilan. Filtrlar getStats bilan bir xil ishlaydi
+const getTestResults = async (testId, user, { search, ...query }) => {
+  const test = await findTest(testId);
+  if (!canViewResults(test, user)) {
+    throw new ApiError(403, "O'quvchilar natijasini faqat testni yaratgan psixolog va admin ko'radi");
+  }
+  const { page, limit, skip } = getPagination(query);
+
+  const [{ results, count }] = await PsychTestResult.aggregate([
+    { $match: resultsMatch(test, query) },
+    { $project: { student: 1, grade: 1, createdAt: 1, 'ranked.code': 1, 'ranked.name': 1, 'ranked.score': 1 } },
+    { $sort: { createdAt: -1, _id: -1 } },
+    { $group: { _id: '$student', last: { $first: '$$ROOT' } } },
+    { $lookup: { from: User.collection.name, localField: '_id', foreignField: '_id', as: 'user' } },
+    // Hisobi o'chirilgan o'quvchida user bo'lmaydi
+    { $unwind: { path: '$user', preserveNullAndEmptyArrays: true } },
+    {
+      $project: {
+        _id: '$last._id',
+        student: { $cond: ['$user', { _id: '$user._id', name: '$user.name' }, null] },
+        grade: '$last.grade',
+        ranked: '$last.ranked',
+        createdAt: '$last.createdAt',
+      },
+    },
+    ...(search ? [{ $match: { 'student.name': { $regex: escapeRegex(search), $options: 'i' } } }] : []),
+    { $sort: { 'grade.number': 1, 'grade.letter': 1, 'student.name': 1, _id: 1 } },
+    { $facet: { results: [{ $skip: skip }, { $limit: limit }], count: [{ $count: 'total' }] } },
+  ]);
+  return { results, meta: buildMeta(count[0]?.total ?? 0, page, limit) };
 };
 
 // ─────────────── O'quvchi ───────────────
@@ -311,7 +360,8 @@ const getResult = async (testId, resultId, user) => {
   const result = await PsychTestResult.findOne({ _id: resultId, test: testId }).populate('student', 'name');
   if (!result) throw new ApiError(404, 'Natija topilmadi');
   // O'quvchi hisobi o'chirilgan bo'lsa populate null beradi
-  if (!isManager(user) && String(result.student?._id) !== String(user._id)) {
+  const isOwn = String(result.student?._id) === String(user._id);
+  if (!isOwn && !canViewResults(await PsychTest.findById(testId), user)) {
     throw new ApiError(403, 'Bu natijani ko\'rishga ruxsat yo\'q');
   }
   return result;
@@ -328,6 +378,7 @@ module.exports = {
   deleteQuestion,
   importQuestions,
   getStats,
+  getTestResults,
   getActiveTests,
   getTestForStudent,
   submitTest,

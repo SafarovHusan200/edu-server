@@ -577,7 +577,7 @@ Barcha endpointlar: teacher, admin, superadmin (student — 403). Teacher faqat 
 | GET | /psych-tests | login | Faol testlar: `tests: [{ _id, title, description, questionCount, status: "open"\|"upcoming"\|"closed", availableFrom, availableUntil, lastResult: { _id, createdAt } \| null }]`. O'quvchiga faqat o'z sinfi uchun berilganlari, vaqtlar uning sinfi bo'yicha |
 | GET | /psych-tests/:testId | login | `{ test, questions: [{ _id, order, optionA: { label }, optionB: { label } }] }` — `typeCode` berilmaydi |
 | POST | /psych-tests/:testId/submit | login | `{ answers: [{ question, choice: "A"\|"B" }] }`, har bir savolga bittadan → `result: { scores, topTypeCode, ranked }` |
-| GET | /psych-tests/:testId/results/:resultId | natija egasi, boshqaruvchi | Saqlangan natija (snapshot, qayta hisoblanmaydi) |
+| GET | /psych-tests/:testId/results/:resultId | topshirgan o'quvchi, testni yaratgan psixolog, admin | Saqlangan natija (snapshot, qayta hisoblanmaydi) |
 | GET | /psych-tests/manage | boshqaruvchi | Barcha testlar, `questionCount` va `participants` bilan |
 | GET | /psych-tests/:testId/manage | boshqaruvchi | `{ test, questions }` — tiplar va `typeCode` bilan |
 | POST | /psych-tests | boshqaruvchi | `{ title, description?, isActive?, availableFrom?, availableUntil?, targetGrades?: [{ number, letter?, availableFrom?, availableUntil? }], types?: [{ code, name, description?, professions? }] }`. `types` bo'lmasa, birinchi Excel import tiplarni fayldan yaratadi (nomi = kodi). `targetGrades` bo'sh — hamma sinfga; muddatdan keyin yana 1 soat topshirish qabul qilinadi |
@@ -586,7 +586,8 @@ Barcha endpointlar: teacher, admin, superadmin (student — 403). Teacher faqat 
 | POST | /psych-tests/:testId/questions | egasi | `{ order, optionA: { label, typeCode }, optionB: { label, typeCode } }` |
 | PUT, DELETE | /psych-tests/:testId/questions/:qId | egasi | Savolni tahrirlash / o'chirish |
 | POST | /psych-tests/:testId/questions/bulk-import | egasi | multipart `file` (.xlsx, ≤1 MB, ≤500 savol). Ustunlar: `order, optionA_label, optionA_type, optionB_label, optionB_type`. Xato bo'lsa 422, hech narsa yozilmaydi |
-| GET | /psych-tests/:testId/stats?grade&gradeLetter | boshqaruvchi | `{ participants, types: [{ code, name, topCount, avgScore }] }` — har bir o'quvchining oxirgi natijasi |
+| GET | /psych-tests/:testId/results?grade&gradeLetter&search&page&limit | egasi | `{ results: [{ _id, student: { _id, name } \| null, grade, ranked: [{ code, name, score }], createdAt }], meta }` — har bir o'quvchining oxirgi natijasi. Boshqa psixologga 403 |
+| GET | /psych-tests/:testId/stats?grade&gradeLetter | boshqaruvchi | `{ participants, types: [{ code, name, topCount, avgScore }], canViewResults }` — har bir o'quvchining oxirgi natijasi |
 
 ## 6. Out of Scope (deliberately not covered here)
 

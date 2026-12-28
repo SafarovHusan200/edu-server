@@ -75,8 +75,13 @@ const importQuestions = asyncHandler(async (req, res) => {
 
 const getStats = asyncHandler(async (req, res) => {
   const { grade, gradeLetter } = req.query;
-  const stats = await psychTestService.getStats(req.params.testId, { grade, gradeLetter });
+  const stats = await psychTestService.getStats(req.params.testId, req.user, { grade, gradeLetter });
   send(res, 200, 'Test statistikasi', stats);
+});
+
+const getTestResults = asyncHandler(async (req, res) => {
+  const data = await psychTestService.getTestResults(req.params.testId, req.user, req.query);
+  send(res, 200, "O'quvchilar natijalari", data);
 });
 
 // ─────────────── Istalgan login qilgan foydalanuvchi ───────────────
@@ -112,6 +117,7 @@ module.exports = {
   deleteQuestion,
   importQuestions,
   getStats,
+  getTestResults,
   getActiveTests,
   getTestForStudent,
   submitTest,

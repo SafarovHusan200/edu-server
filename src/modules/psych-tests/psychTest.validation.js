@@ -141,6 +141,16 @@ const statsValidation = [
     .withMessage(`Sinf harfi ${GRADE_LETTERS.join(', ')} dan biri bo'lishi kerak`),
 ];
 
+const resultsValidation = [
+  ...statsValidation,
+  query('search')
+    .optional()
+    .isString()
+    .trim()
+    .isLength({ max: 100 })
+    .withMessage('Qidiruv matni 100 belgidan oshmasin'),
+];
+
 module.exports = {
   idParams,
   createTestValidation: testValidation({ partial: false }),
@@ -148,4 +158,5 @@ module.exports = {
   questionValidation,
   submitValidation,
   statsValidation,
+  resultsValidation,
 };
