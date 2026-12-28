@@ -16,6 +16,8 @@ const {
 } = require('../../config/quizRules');
 const quizActivation = require('./quizActivation.service');
 const questionModel = require('../questions/question.model');
+const notificationService = require('../notifications/notification.service');
+const { frontendLinks } = require('../../config/frontendLinks');
 
 // Standart tarifdagi o'qituvchining testlarida studentlar faqat 1 marta urina oladi —
 // ko'proq urinish (quiz.maxAttempts) faqat o'qituvchi premium tarifga o'tgandan keyin ishlaydi.
@@ -61,6 +63,66 @@ const buildStudentGradeFilter = (studentGrade) => {
 };
 
 const GRADE_MISMATCH_MESSAGE = 'Bu test sizning sinfingiz uchun emas';
+const NOT_ASSIGNED_MESSAGE = 'Bu test sizga berilmagan';
+const MAX_TARGET_TEACHERS = 200;
+
+const STAFF_ROLES = ['admin', 'superadmin'];
+const isTeacherQuiz = (quiz) => quiz.audience === 'teachers';
+const idOf = (ref) => String(ref?._id ?? ref);
+const isAssignedTeacher = (quiz, userId) =>
+  isTeacherQuiz(quiz) && (quiz.targetTeachers ?? []).some((t) => idOf(t) === String(userId));
+// Test egasi yoki admin — to'g'ri javoblar va natijalarni faqat ular ko'radi
+const canManageQuiz = (quiz, userId, role) =>
+  STAFF_ROLES.includes(role) || (Boolean(userId) && idOf(quiz.createdBy) === String(userId));
+
+// Tanlangan o'qituvchilar ro'yxatini tekshiradi va takrorlarsiz ID'larni qaytaradi
+const resolveTargetTeachers = async (targetTeachers, ownerId) => {
+  if (!Array.isArray(targetTeachers) || targetTeachers.length === 0) {
+    throw new ApiError(400, "Kamida 1 ta o'qituvchi tanlanishi shart");
+  }
+  const ids = [...new Set(targetTeachers.map(String))];
+  if (ids.length > MAX_TARGET_TEACHERS) {
+    throw new ApiError(400, `Ko'pi bilan ${MAX_TARGET_TEACHERS} ta o'qituvchi tanlash mumkin`);
+  }
+  if (ids.includes(String(ownerId))) {
+    throw new ApiError(400, "Testni o'zingizga bera olmaysiz");
+  }
+  const valid = ids.every((id) => /^[0-9a-f]{24}$/i.test(id));
+  const found = valid ? await User.countDocuments({ _id: { $in: ids }, role: 'teacher' }) : 0;
+  if (found !== ids.length) {
+    throw new ApiError(400, "Tanlangan o'qituvchilardan biri topilmadi");
+  }
+  return ids;
+};
+
+// Faol testni olgan, lekin hali xabar bormagan o'qituvchilarga bildirishnoma yuboradi
+const notifyAssignedTeachers = async (quizId) => {
+  try {
+    const quiz = await Quiz.findById(quizId).select('+notifiedTeachers').populate('createdBy', 'name');
+    if (!quiz || !isTeacherQuiz(quiz) || !quiz.isActive) return;
+    const notified = new Set((quiz.notifiedTeachers ?? []).map(String));
+    const fresh = quiz.targetTeachers.filter((id) => !notified.has(String(id)));
+    if (fresh.length === 0) return;
+
+    await Quiz.updateOne({ _id: quizId }, { $addToSet: { notifiedTeachers: { $each: fresh } } });
+    await Promise.all(
+      fresh.map((userId) =>
+        notificationService.createNotification({
+          userId,
+          type: 'quiz',
+          title: '📝 Sizga test berildi',
+          message: `📚 Test: "${quiz.title}"\n👨‍🏫 Kimdan: ${quiz.createdBy?.name ?? '—'}\n⏱ Vaqt: ${quiz.timeLimit} daqiqa`,
+          meta: { quizId: quiz._id },
+          url: frontendLinks.assignedQuiz(quiz._id),
+          buttonText: "📝 Testni ko'rish",
+        })
+      )
+    );
+  } catch (error) {
+    // Xabar ketmasa ham test saqlangan — asosiy amal yiqilmasin
+    console.error("O'qituvchilarga test xabari yuborilmadi:", error.message);
+  }
+};
 
 // Shu student uchun amal qiladigan boshlash oralig'i — mos kelgan targetGrade
 // yozuvida alohida belgilangan bo'lsa o'shani, aks holda quiz darajasidagi
@@ -94,22 +156,31 @@ const createQuiz = async ({
   availableFrom,
   availableUntil,
   targetGrades,
+  audience,
+  targetTeachers,
   antiCheat,
   createdBy,
 }) => {
+  const forTeachers = audience === 'teachers';
+  if (forTeachers && targetType !== 'standalone') {
+    throw new ApiError(400, "O'qituvchilar uchun test kurs yoki darsga bog'lanmaydi");
+  }
+
   if (targetType !== 'standalone' && !targetId) {
     throw new ApiError(400, 'Course yoki Lesson uchun targetId kiritilishi shart');
   }
 
-  if (!Array.isArray(targetGrades) || targetGrades.length === 0) {
+  if (!forTeachers && (!Array.isArray(targetGrades) || targetGrades.length === 0)) {
     throw new ApiError(400, 'Kamida 1 ta sinf (masalan 3-A) tanlanishi shart');
   }
+  const grades = forTeachers ? [] : targetGrades;
+  const teachers = forTeachers ? await resolveTargetTeachers(targetTeachers, createdBy) : [];
 
   if (availableFrom && availableUntil && new Date(availableUntil) <= new Date(availableFrom)) {
     throw new ApiError(400, "availableUntil availableFrom dan keyin bo'lishi kerak");
   }
 
-  for (const g of targetGrades) {
+  for (const g of grades) {
     if (g.availableFrom && g.availableUntil && new Date(g.availableUntil) <= new Date(g.availableFrom)) {
       throw new ApiError(
         400,
@@ -128,7 +199,9 @@ const createQuiz = async ({
     timeLimit,
     availableFrom: availableFrom ?? null,
     availableUntil: availableUntil ?? null,
-    targetGrades,
+    targetGrades: grades,
+    audience: forTeachers ? 'teachers' : 'students',
+    targetTeachers: teachers,
     ...(antiCheat ? { antiCheat: pick(antiCheat, ['enabled', 'maxViolations']) } : {}),
     createdBy,
   });
@@ -161,11 +234,66 @@ const getStrictestGradeNumber = (targetGrades) => {
   return uniqueNumbers.reduce((max, n) => (getMinQuestions(n) > getMinQuestions(max) ? n : max));
 };
 
+// Ro'yxatdagi test yonida ko'rinadigan "mening urinishlarim" xulosasi
+// (attempts — attemptNumber bo'yicha o'sish tartibida)
+const summarizeAttempts = (attempts, maxAttempts) => ({
+  attemptsUsed: attempts.length,
+  attemptsRemaining: Math.max(0, maxAttempts - attempts.length),
+  maxAttempts,
+  bestScorePercent: attempts.length ? Math.max(...attempts.map((a) => a.scorePercent)) : null,
+  hasInProgress: attempts.some((a) => a.status === 'in_progress'),
+  lastStatus: attempts[attempts.length - 1]?.status ?? null,
+});
+
+// ─────────────────────────────────────────
+// GET QUIZZES ASSIGNED — o'qituvchiga berilgan (o'zi ishlaydigan) faol testlar
+// ─────────────────────────────────────────
+const getAssignedQuizzes = async (teacherId, { page, limit }) => {
+  const filter = { isActive: true, audience: 'teachers', targetTeachers: teacherId };
+  const { skip, limit: pageLimit, page: currentPage } = getPagination({ page, limit });
+
+  const [quizzes, total] = await Promise.all([
+    Quiz.find(filter)
+      .select('-targetTeachers')
+      .populate('createdBy', 'name tarif')
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(pageLimit),
+    Quiz.countDocuments(filter),
+  ]);
+  const quizIds = quizzes.map((q) => q._id);
+
+  const [questionCounts, attempts] = await Promise.all([
+    Question.aggregate([
+      { $match: { quiz: { $in: quizIds } } },
+      { $group: { _id: '$quiz', count: { $sum: 1 } } },
+    ]),
+    QuizAttempt.find({ quiz: { $in: quizIds }, student: teacherId })
+      .select('quiz scorePercent status attemptNumber')
+      .sort({ attemptNumber: 1 }),
+  ]);
+  const countMap = new Map(questionCounts.map((q) => [String(q._id), q.count]));
+
+  return {
+    quizzes: quizzes.map((quiz) => ({
+      ...quiz.toObject(),
+      questionsCount: countMap.get(String(quiz._id)) ?? 0,
+      myAttempts: summarizeAttempts(
+        attempts.filter((a) => String(a.quiz) === String(quiz._id)),
+        getEffectiveMaxAttempts(quiz, quiz.createdBy?.tarif, null)
+      ),
+    })),
+    meta: buildMeta(total, currentPage, pageLimit),
+  };
+};
+
 // ─────────────────────────────────────────
 // GET QUIZZES — filter bo'yicha
 // ─────────────────────────────────────────
 const getQuizzes = async ({ targetType, targetId, page, limit }, requesterId, requesterRole) => {
   const filter = { isActive: true };
+  // O'qituvchilarga berilgan testlar umumiy ro'yxatda ko'rinmaydi (GET /quizzes/assigned'da)
+  if (!STAFF_ROLES.includes(requesterRole)) filter.audience = { $ne: 'teachers' };
 
   if (targetType) filter.targetType = targetType;
   if (targetType && targetId) filter.targetId = targetId;
@@ -226,20 +354,10 @@ const getQuizzes = async ({ targetType, targetId, page, limit }, requesterId, re
     if (requesterRole === 'student') {
       const matchedGrade = findMatchingTargetGrade(quiz, studentGrade);
       const maxAttempts = getEffectiveMaxAttempts(quiz, quiz.createdBy?.tarif, matchedGrade);
-      const quizAttempts = attemptsByQuiz.get(quiz._id.toString()) ?? [];
-      const attemptsUsed = quizAttempts.length;
-      const lastAttempt = quizAttempts[quizAttempts.length - 1] ?? null;
-
-      enriched.myAttempts = {
-        attemptsUsed,
-        attemptsRemaining: Math.max(0, maxAttempts - attemptsUsed),
-        maxAttempts,
-        bestScorePercent: attemptsUsed
-          ? Math.max(...quizAttempts.map((a) => a.scorePercent))
-          : null,
-        hasInProgress: quizAttempts.some((a) => a.status === 'in_progress'),
-        lastStatus: lastAttempt?.status ?? null,
-      };
+      enriched.myAttempts = summarizeAttempts(
+        attemptsByQuiz.get(quiz._id.toString()) ?? [],
+        maxAttempts
+      );
     }
 
     return enriched;
@@ -338,21 +456,36 @@ const getQuizById = async (quizId, requesterId, requesterRole) => {
     }
   }
 
+  const forTeachers = isTeacherQuiz(quiz);
+  const canManage = canManageQuiz(quiz, requesterId, requesterRole);
+  if (forTeachers && !canManage && !isAssignedTeacher(quiz, requesterId)) {
+    throw new ApiError(403, NOT_ASSIGNED_MESSAGE);
+  }
+
   const questions = await Question.find({ quiz: quizId })
-    .select('-correctAnswer')
+    // O'qituvchilar testida namuna javob ham yashiriladi
+    .select(forTeachers ? '-correctAnswer -sampleAnswer' : '-correctAnswer')
     .sort({ order: 1 });
 
   const targetGrades = enrichTargetGrades(quiz, quiz.createdBy?.tarif);
+  const result = { ...quiz.toObject(), targetGrades };
+  // Test yana kimlarga berilgani faqat egasi va adminga ko'rinadi
+  if (!canManage) delete result.targetTeachers;
 
-  return { quiz: { ...quiz.toObject(), targetGrades }, questions };
+  return { quiz: result, questions };
 };
 
 // ─────────────────────────────────────────
 // GET SINGLE QUIZ (teacherga — javoblar bilan)
 // ─────────────────────────────────────────
-const getQuizByIdWithAnswers = async (quizId) => {
-  const quiz = await Quiz.findById(quizId).populate('createdBy', 'name phone tarif');
+const getQuizByIdWithAnswers = async (quizId, requesterId, requesterRole) => {
+  const quiz = await Quiz.findById(quizId)
+    .populate('createdBy', 'name phone tarif')
+    .populate('targetTeachers', 'name phone');
   if (!quiz) throw new ApiError(404, 'Quiz topilmadi');
+  if (!canManageQuiz(quiz, requesterId, requesterRole)) {
+    throw new ApiError(403, "Siz bu testning javoblarini ko'ra olmaysiz");
+  }
 
   const questions = await Question.find({ quiz: quizId }).sort({ order: 1 });
 
@@ -368,7 +501,7 @@ const getQuizByIdWithAnswers = async (quizId) => {
 const QUIZ_UPDATABLE_FIELDS = [
   'title', 'description', 'targetType', 'targetId', 'passingScore', 'maxAttempts',
   'timeLimit', 'targetGrades', 'availableFrom', 'availableUntil', 'isActive',
-  'antiCheat', 'questionsPerAttempt',
+  'antiCheat', 'questionsPerAttempt', 'targetTeachers',
 ];
 // quiz (savolni boshqa quiz'ga ko'chirish) o'zgartirilmaydi
 const QUESTION_UPDATABLE_FIELDS = ['text', 'type', 'options', 'correctAnswer', 'sampleAnswer', 'points', 'order'];
@@ -392,7 +525,20 @@ const updateQuiz = async (quizId, userId, rawUpdate) => {
     };
   }
 
-  if (updateData.targetGrades !== undefined && updateData.targetGrades.length === 0) {
+  // Test turi (audience) o'zgarmaydi — faqat shu turga tegishli maydonlar qabul qilinadi
+  const forTeachers = isTeacherQuiz(quiz);
+  if (forTeachers) {
+    delete updateData.targetGrades;
+    delete updateData.targetType;
+    delete updateData.targetId;
+    if (updateData.targetTeachers !== undefined) {
+      updateData.targetTeachers = await resolveTargetTeachers(updateData.targetTeachers, quiz.createdBy);
+    }
+  } else {
+    delete updateData.targetTeachers;
+  }
+
+  if (updateData.targetGrades !== undefined && !updateData.targetGrades?.length) {
     throw new ApiError(400, 'Kamida 1 ta sinf (masalan 3-A) tanlanishi shart');
   }
 
@@ -409,8 +555,13 @@ const updateQuiz = async (quizId, userId, rawUpdate) => {
     }
   }
 
+  // O'qituvchilar uchun testda sinf yo'q — kamida bitta savol bo'lsa yetarli
+  if (forTeachers && updateData.isActive && !(await Question.exists({ quiz: quizId }))) {
+    throw new ApiError(400, "Testni faollashtirish uchun kamida 1 ta savol qo'shing");
+  }
+
   // Faol testda har bir o'quvchiga tushadigan savollar ham minimal sondan kam bo'lmasin
-  if (updateData.isActive || (quiz.isActive && updateData.isActive !== false && perAttemptChanged)) {
+  if (!forTeachers && (updateData.isActive || (quiz.isActive && updateData.isActive !== false && perAttemptChanged))) {
     const targetGrades = updateData.targetGrades ?? quiz.targetGrades;
     const strictestNumber = getStrictestGradeNumber(targetGrades);
     const minQuestions = getMinQuestions(strictestNumber);
@@ -444,6 +595,7 @@ const updateQuiz = async (quizId, userId, rawUpdate) => {
   const updated = await Quiz.findByIdAndUpdate(quizId, updateData, { returnDocument: 'after', runValidators: true });
   if (activating) await quizActivation.recordActivation(quiz);
   else if (quiz.isActive && !nextActive) await quizActivation.recordLegacy(quiz);
+  if (forTeachers && nextActive) await notifyAssignedTeachers(quizId);
   return updated;
 };
 
@@ -556,6 +708,11 @@ module.exports = {
   findMatchingTargetGrade,
   buildStudentGradeFilter,
   GRADE_MISMATCH_MESSAGE,
+  NOT_ASSIGNED_MESSAGE,
+  isTeacherQuiz,
+  isAssignedTeacher,
+  canManageQuiz,
+  getAssignedQuizzes,
   getEffectiveAvailability,
   enrichTargetGrades,
   formatTargetGrades,

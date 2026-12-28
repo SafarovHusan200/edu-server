@@ -45,15 +45,17 @@ const getTeacherStats = async (teacherId) => {
   const ratingCountSum = ratedCourses.reduce((sum, c) => sum + c.ratingCount, 0);
   const avgRating = ratingCountSum > 0 ? Math.round((ratingWeightSum / ratingCountSum) * 10) / 10 : 0;
 
-  const [totalStudents, revenueAgg, quizIds] = await Promise.all([
+  const [totalStudents, revenueAgg, myQuizzes] = await Promise.all([
     Enrollment.distinct('student', { course: { $in: courseIds }, status: { $ne: 'cancelled' } }),
     Payment.aggregate([
       { $match: { course: { $in: courseIds }, purpose: 'course', status: 'success' } },
       { $group: { _id: null, total: { $sum: '$amount' } } },
     ]),
-    Quiz.find({ createdBy: teacherId }).distinct('_id'),
+    Quiz.find({ createdBy: teacherId }).select('audience').lean(),
   ]);
 
+  // Natijalar — faqat o'quvchilarniki (o'qituvchilarga berilgan testlar kirmaydi)
+  const quizIds = myQuizzes.filter((q) => q.audience !== 'teachers').map((q) => q._id);
   const [quizStatsAgg] = await QuizAttempt.aggregate([
     { $match: { quiz: { $in: quizIds }, status: { $in: ['submitted', 'reviewed'] } } },
     {
@@ -82,7 +84,7 @@ const getTeacherStats = async (teacherId) => {
       total: revenueAgg[0]?.total ?? 0,
     },
     quizzes: {
-      totalQuizzes: quizIds.length,
+      totalQuizzes: myQuizzes.length,
       totalAttempts: quizStatsAgg?.totalAttempts ?? 0,
       avgScore: quizStatsAgg?.avgScore ? Math.round(quizStatsAgg.avgScore) : 0,
       passRate:
@@ -336,7 +338,7 @@ const getTeacherQuizTrends = async (teacherId, days) => {
   const previousStart = start - days * DAY_MS;
   const keyOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-  const quizIds = await Quiz.find({ createdBy: teacherId }).distinct('_id');
+  const quizIds = await Quiz.find({ createdBy: teacherId, audience: { $ne: 'teachers' } }).distinct('_id');
   const rows = await QuizAttempt.aggregate([
     {
       $match: {

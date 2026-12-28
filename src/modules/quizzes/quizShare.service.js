@@ -23,6 +23,11 @@ const shareQuiz = async (quizId, fromTeacherId, toTeacherPhone) => {
     throw new ApiError(403, 'Siz faqat o\'zingiz yaratgan testni ulashishingiz mumkin');
   }
 
+  // Nusxa to'g'ri javoblar bilan beriladi — testni ishlaydigan o'qituvchiga tushib qolmasin
+  if (quiz.audience === 'teachers') {
+    throw new ApiError(400, "O'qituvchilar uchun testni ulashib bo'lmaydi");
+  }
+
   if (quiz.targetType !== 'standalone') {
     throw new ApiError(
       400,

@@ -9,6 +9,10 @@ const {
   findMatchingTargetGrade,
   getEffectiveAvailability,
   GRADE_MISMATCH_MESSAGE,
+  NOT_ASSIGNED_MESSAGE,
+  isTeacherQuiz,
+  isAssignedTeacher,
+  canManageQuiz,
 } = require('../quizzes/quiz.service');
 const Question = require('../questions/question.model');
 const User = require('../users/user.model');
@@ -26,12 +30,19 @@ const { notifyParentsOfAttempt } = require('../parents/parent.notifier');
 // (tarmoq kechikishi uchun zahira)
 const SUBMIT_GRACE_SECONDS = 20;
 
+// Testni o'quvchi ham, (audience='teachers' bo'lsa) o'qituvchi ham ishlashi mumkin
+const takerLabel = (user) => (user?.role === 'teacher' ? "O'qituvchi" : "O'quvchi");
+const attemptResultUrl = (quiz, attemptId) =>
+  isTeacherQuiz(quiz)
+    ? frontendLinks.assignedQuizResult(quiz._id, attemptId)
+    : frontendLinks.quizAttemptResult(quiz._id, attemptId);
+
 // O'qituvchiga boradigan "📥 Yangi natija" xabari matni — avtomatik baholangan test,
 // saytda va botda ochiq savollarni baholash: uchala holatda ham bir xil shakl
 const formatTeacherResultMessage = ({ student, quizTitle, correctCount, totalQuestions, scorePercent, passed }) => {
   const studentGrade = formatGrade(student?.grade);
   return (
-    `👤 O'quvchi: ${student?.name ?? 'Talaba'}${studentGrade ? `\n🏫 Sinf: ${studentGrade}` : ''}\n` +
+    `👤 ${takerLabel(student)}: ${student?.name ?? 'Talaba'}${studentGrade ? `\n🏫 Sinf: ${studentGrade}` : ''}\n` +
     `📚 Fan: "${quizTitle}"\n` +
     `✅ Natija: ${correctCount}/${totalQuestions} to'g'ri (${scorePercent}%)\n` +
     `${passed ? "🟢 Holat: o'tdi" : "🔴 Holat: o'ta olmadi"}`
@@ -68,8 +79,9 @@ const commitAttempt = async (attempt, previousStatus, quizTitle, teacherName) =>
   const eligible = attempt.status === 'reviewed' && previousStatus !== 'reviewed'
     && attempt.attemptNumber === 1 && !attempt.diamondsAwarded;
   let diamondAmount = 0;
-  if (eligible) {
-    const student = await User.findById(attempt.student).select('tarif');
+  // Olmos faqat o'quvchiga beriladi (o'qituvchi o'ziga berilgan testdan olmos olmaydi)
+  const student = eligible ? await User.findById(attempt.student).select('tarif role') : null;
+  if (eligible && student?.role !== 'teacher') {
     const baseAmount = Math.round((attempt.scorePercent / 100) * QUIZ_MAX_REWARD * 100) / 100;
     diamondAmount = applyDiamondMultiplier(baseAmount, student?.tarif);
     attempt.diamondsAwarded = true;
@@ -174,9 +186,13 @@ const startAttempt = async (quizId, studentId) => {
 
   // Bu quiz studentning sinfi (grade.number/letter) uchun mo'ljallanganmi —
   // bir nechta sinf (masalan 3-A, 3-B, 4-A) tanlangan bo'lishi mumkin
-  const student = await User.findById(studentId).select('grade');
-  const matchedGrade = findMatchingTargetGrade(quiz, student?.grade);
-  if (!matchedGrade) {
+  const student = await User.findById(studentId).select('grade role');
+  // O'qituvchilar testida sinf yo'q (matchedGrade = null) — quiz darajasidagi qiymatlar ishlaydi
+  const matchedGrade =
+    student?.role === 'student' ? findMatchingTargetGrade(quiz, student.grade) : null;
+  if (student?.role === 'teacher') {
+    if (!isAssignedTeacher(quiz, studentId)) throw new ApiError(403, NOT_ASSIGNED_MESSAGE);
+  } else if (!matchedGrade) {
     throw new ApiError(403, GRADE_MISMATCH_MESSAGE);
   }
 
@@ -212,7 +228,7 @@ const startAttempt = async (quizId, studentId) => {
 
   // Standart tarifdagi o'qituvchining testida 1 martagacha, premiumda so'ralgan
   // qiymatgacha (matchedGrade'da alohida ko'rsatilgan bo'lsa o'sha, aks holda quiz.maxAttempts)
-  const requestedMaxAttempts = matchedGrade.maxAttempts ?? quiz.maxAttempts;
+  const requestedMaxAttempts = matchedGrade?.maxAttempts ?? quiz.maxAttempts;
   const effectiveMaxAttempts = getEffectiveMaxAttempts(quiz, quiz.createdBy?.tarif, matchedGrade);
 
   if (attemptCount >= effectiveMaxAttempts) {
@@ -382,13 +398,13 @@ const finalizeAttempt = async (
   attempt.draftAnswers = [];
 
   const [student, teacher] = await Promise.all([
-    User.findById(studentId).select('name grade'),
+    User.findById(studentId).select('name grade role'),
     User.findById(quiz.createdBy).select('name'),
   ]);
 
   // O'qituvchiga boradigan xabarlarda o'quvchi ismi bilan birga sinfi ham ko'rsatiladi
   const studentGrade = formatGrade(student?.grade);
-  const studentLine = `👤 O'quvchi: ${student?.name ?? 'Talaba'}${studentGrade ? `\n🏫 Sinf: ${studentGrade}` : ''}`;
+  const studentLine = `👤 ${takerLabel(student)}: ${student?.name ?? 'Talaba'}${studentGrade ? `\n🏫 Sinf: ${studentGrade}` : ''}`;
 
   const correctCount = evaluatedAnswers.filter((a) => a.isCorrect).length;
   const totalQuestions = evaluatedAnswers.length;
@@ -404,7 +420,7 @@ const finalizeAttempt = async (
       title: passed ? "🏆 Test yakunlandi — o'tdingiz!" : '📊 Test yakunlandi',
       message: `📚 Fan: "${quiz.title}"\n👨‍🏫 O'qituvchi: ${teacher?.name ?? '—'}\n✅ Natija: ${correctCount}/${totalQuestions} ta savolga to'g'ri javob berdingiz (${scorePercent}%)\n${passed ? "🎉 Tabriklaymiz, testdan muvaffaqiyatli o'tdingiz!" : "💪 O'tish balidan past natija — qayta urinib ko'ring!"}`,
       meta: { quizId: quiz._id, attemptId: attempt._id },
-      url: frontendLinks.quizAttemptResult(quiz._id, attempt._id),
+      url: attemptResultUrl(quiz, attempt._id),
       buttonText: "📊 Natijani ko'rish",
     });
 
@@ -660,12 +676,12 @@ const reviewOpenEnded = async (attemptId, teacherId, reviewedAnswers, { fromBot 
     title: '✅ Natijangiz baholandi',
     message: `📚 Fan: "${attempt.quiz.title}"\n👨‍🏫 O'qituvchi: ${attempt.quiz.createdBy?.name ?? '—'}\n📊 Yakuniy natija: ${correctCount}/${totalQuestions} to'g'ri (${scorePercent}%)\n${attempt.passed ? "🎉 Testdan muvaffaqiyatli o'tdingiz!" : "📌 Afsuski, testdan o'ta olmadingiz"}`,
     meta: { quizId: attempt.quiz._id, attemptId: attempt._id },
-    url: frontendLinks.quizAttemptResult(attempt.quiz._id, attempt._id),
+    url: attemptResultUrl(attempt.quiz, attempt._id),
     buttonText: "📊 Natijani ko'rish",
   });
 
   // O'qituvchiga — avtomatik baholangan testlardagi bilan bir xil "📥 Yangi natija"
-  const student = await User.findById(attempt.student).select('name grade');
+  const student = await User.findById(attempt.student).select('name grade role');
   await notificationService.createNotification({
     userId: attempt.quiz.createdBy._id,
     type: 'quiz',
@@ -705,9 +721,13 @@ const getAttemptById = async (attemptId, userId, role) => {
   await populateStudentKeepingId(attempt, 'name phone grade');
 
   const isOwner = String(studentIdOf(attempt)) === String(userId);
-  const isTeacher = ['teacher', 'admin', 'superadmin'].includes(role);
+  // Urinishda savollar qaysi javobi to'g'riligi bilan ko'rinadi — boshqa o'qituvchiga berilmaydi
+  const quiz = isOwner ? null : await Quiz.findById(attempt.quiz).select('createdBy');
+  const canManage =
+    ['admin', 'superadmin'].includes(role) ||
+    (role === 'teacher' && quiz && canManageQuiz(quiz, userId, role));
 
-  if (!isOwner && !isTeacher) {
+  if (!isOwner && !canManage) {
     throw new ApiError(403, "Siz bu attemptni ko'ra olmaysiz");
   }
 

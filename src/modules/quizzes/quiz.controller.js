@@ -20,6 +20,8 @@ const createQuiz = asyncHandler(async (req, res) => {
     availableFrom,
     availableUntil,
     targetGrades,
+    audience,
+    targetTeachers,
     antiCheat,
   } = req.body;
 
@@ -34,6 +36,8 @@ const createQuiz = asyncHandler(async (req, res) => {
     availableFrom,
     availableUntil,
     targetGrades,
+    audience,
+    targetTeachers,
     antiCheat,
     createdBy: req.user.id,
   });
@@ -77,6 +81,16 @@ const getQuizzesMy = asyncHandler(async (req, res) => {
 });
 
 // ─────────────────────────────────────────
+// GET /api/v1/quizzes/assigned  (teacher — o'ziga berilgan testlar)
+// ─────────────────────────────────────────
+const getAssignedQuizzes = asyncHandler(async (req, res) => {
+  const { page, limit } = req.query;
+  const { quizzes, meta } = await quizService.getAssignedQuizzes(req.user._id, { page, limit });
+
+  res.status(200).json(new ApiResponse(200, 'Sizga berilgan testlar', { quizzes, meta }));
+});
+
+// ─────────────────────────────────────────
 // GET /api/v1/quizzes/:id  (student)
 // ─────────────────────────────────────────
 const getQuizById = asyncHandler(async (req, res) => {
@@ -93,7 +107,11 @@ const getQuizById = asyncHandler(async (req, res) => {
 // GET /api/v1/quizzes/:id/answers  (teacher/admin)
 // ─────────────────────────────────────────
 const getQuizByIdWithAnswers = asyncHandler(async (req, res) => {
-  const { quiz, questions } = await quizService.getQuizByIdWithAnswers(req.params.id);
+  const { quiz, questions } = await quizService.getQuizByIdWithAnswers(
+    req.params.id,
+    req.user.id,
+    req.user.role
+  );
 
   res.status(200).json(new ApiResponse(200, "Quiz to'liq ma'lumotlari", { quiz, questions }));
 });
@@ -165,6 +183,7 @@ module.exports = {
   createQuiz,
   getQuizzes,
   getQuizzesMy,
+  getAssignedQuizzes,
   getQuizById,
   getQuizByIdWithAnswers,
   updateQuiz,

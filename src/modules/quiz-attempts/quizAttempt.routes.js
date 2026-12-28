@@ -13,7 +13,7 @@ const { submitValidation } = require('../quizzes/quiz.validation');
 // POST /api/v1/attempts/:quizId/start
 // Student quizni boshlaydi
 // ─────────────────────────────────────────
-router.post('/:quizId/start', authenticate, authorize('student'), attemptController.startAttempt);
+router.post('/:quizId/start', authenticate, authorize('student', 'teacher'), attemptController.startAttempt);
 
 // ─────────────────────────────────────────
 // POST /api/v1/attempts/:attemptId/submit
@@ -22,7 +22,7 @@ router.post('/:quizId/start', authenticate, authorize('student'), attemptControl
 router.post(
   '/:attemptId/submit',
   authenticate,
-  authorize('student'),
+  authorize('student', 'teacher'),
   submitValidation,
   validate,
   attemptController.submitAttempt
@@ -38,7 +38,7 @@ router.get('/:attemptId', authenticate, attemptController.getAttemptById);
 // GET /api/v1/attempts/quiz/:quizId/my
 // Student o'z natijalarini ko'radi
 // ─────────────────────────────────────────
-router.get('/quiz/:quizId/my', authenticate, authorize('student'), attemptController.getMyAttempts);
+router.get('/quiz/:quizId/my', authenticate, authorize('student', 'teacher'), attemptController.getMyAttempts);
 
 // ─────────────────────────────────────────
 // GET /api/v1/attempts/quiz/:quizId/results

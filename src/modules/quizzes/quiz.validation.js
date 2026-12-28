@@ -49,7 +49,23 @@ const quizValidation = [
     .isInt({ min: 1 })
     .withMessage("timeLimit kamida 1 daqiqa bo'lishi kerak"),
 
+  body('audience')
+    .optional()
+    .isIn(['students', 'teachers'])
+    .withMessage("audience: students yoki teachers bo'lishi kerak"),
+
+  body('targetTeachers')
+    .if(body('audience').equals('teachers'))
+    .isArray({ min: 1, max: 200 })
+    .withMessage("Kamida 1 ta o'qituvchi tanlanishi shart (ko'pi bilan 200 ta)"),
+
+  body('targetTeachers.*')
+    .if(body('audience').equals('teachers'))
+    .isMongoId()
+    .withMessage("O'qituvchi ID'si noto'g'ri formatda"),
+
   body('targetGrades')
+    .if((_value, { req }) => req.body.audience !== 'teachers')
     .isArray({ min: 1 })
     .withMessage("Kamida 1 ta sinf (masalan 3-A) tanlanishi shart"),
 

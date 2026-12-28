@@ -258,11 +258,13 @@ const getOverview = async ({ days }) => {
         String(a.grade?.letter ?? '').localeCompare(String(b.grade?.letter ?? ''))
     );
 
+  // O'qituvchilarga berilgan testlar o'quvchilar natijasiga qo'shilmaydi
+  const teacherQuizIds = await Quiz.find({ audience: 'teachers' }).distinct('_id');
   const [teachers, activeTeachers, attemptTotals] = await Promise.all([
     User.countDocuments({ role: 'teacher' }),
     DailyActive.distinct('user', { role: 'teacher', date: { $gte: p.sinceDate } }).then((r) => r.length),
     QuizAttempt.aggregate([
-      { $match: { status: { $in: DONE_STATUSES }, submittedAt: { $gte: p.since } } },
+      { $match: { quiz: { $nin: teacherQuizIds }, status: { $in: DONE_STATUSES }, submittedAt: { $gte: p.since } } },
       { $group: { _id: null, n: { $sum: 1 }, avg: { $avg: '$scorePercent' } } },
     ]),
   ]);
@@ -293,12 +295,12 @@ const teacherMetrics = async (teacherIds, { since, sinceDate }) => {
 
   const [courses, quizzes] = await Promise.all([
     Course.find({ teacher: { $in: ids } }).select('teacher isPublished').lean(),
-    Quiz.find({ createdBy: { $in: ids } }).select('createdBy').lean(),
+    Quiz.find({ createdBy: { $in: ids } }).select('createdBy audience').lean(),
   ]);
   const courseOwner = new Map(courses.map((c) => [String(c._id), String(c.teacher)]));
   const quizOwner = new Map(quizzes.map((q) => [String(q._id), String(q.createdBy)]));
   const courseIds = courses.map((c) => c._id);
-  const quizIds = quizzes.map((q) => q._id);
+  const quizIds = quizzes.filter((q) => q.audience !== 'teachers').map((q) => q._id);
 
   const [lessons, enrollments, attempts, live, board, zakovat, tools, active] = await Promise.all([
     Lesson.aggregate([{ $match: { course: { $in: courseIds } } }, { $group: { _id: '$course', n: { $sum: 1 } } }]),
@@ -433,7 +435,7 @@ const getTeacherReport = async (teacherId, { days }) => {
   const [metrics, courses, quizzes] = await Promise.all([
     teacherMetrics([user._id], p),
     Course.find({ teacher: user._id }).select('title isPublished createdAt').sort({ createdAt: -1 }).lean(),
-    Quiz.find({ createdBy: user._id }).select('title isActive targetGrades createdAt').sort({ createdAt: -1 }).lean(),
+    Quiz.find({ createdBy: user._id }).select('title isActive targetGrades audience createdAt').sort({ createdAt: -1 }).lean(),
   ]);
 
   const [lessonCounts, enrollmentStats, attemptStats] = await Promise.all([
@@ -450,7 +452,7 @@ const getTeacherReport = async (teacherId, { days }) => {
       },
     ]),
     QuizAttempt.aggregate([
-      { $match: { quiz: { $in: quizzes.map((q) => q._id) }, status: { $in: DONE_STATUSES }, submittedAt: { $gte: p.since } } },
+      { $match: { quiz: { $in: quizzes.filter((q) => q.audience !== 'teachers').map((q) => q._id) }, status: { $in: DONE_STATUSES }, submittedAt: { $gte: p.since } } },
       {
         $group: {
           _id: '$quiz',

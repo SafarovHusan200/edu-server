@@ -36,6 +36,10 @@ const frontendLinks = {
   // Ikkalasi ham shart — faqat attemptId yetarli emas
   quizAttemptResult: (quizId, attemptId) =>
     `${FRONTEND_URL}/student/quizzes/${quizId}/attempts/${attemptId}`,
+  // O'qituvchining o'ziga ishlash uchun berilgan test va uning natijasi
+  assignedQuiz: (quizId) => `${FRONTEND_URL}/teacher/assigned-quizzes/${quizId}`,
+  assignedQuizResult: (quizId, attemptId) =>
+    `${FRONTEND_URL}/teacher/assigned-quizzes/${quizId}/attempts/${attemptId}`,
   teacherQuizResults: (quizId) => `${FRONTEND_URL}/teacher/quizzes/${quizId}/results`,
   // "review" prefiksi yo'q — natijalar sahifasining o'zida, attemptId qo'shimcha segment sifatida
   reviewOpenEnded: (quizId, attemptId) =>

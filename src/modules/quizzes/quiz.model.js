@@ -60,6 +60,25 @@ const quizSchema = new mongoose.Schema(
       min: 10,
     },
 
+    // Testni kimlar ishlaydi: 'students' — targetGrades'dagi sinflar,
+    // 'teachers' — targetTeachers'dagi aniq o'qituvchilar. Yaratilgandan keyin o'zgarmaydi.
+    // Eski testlarda bu maydon yo'q — ular 'students' hisoblanadi ({ $ne: 'teachers' } bilan izlang)
+    audience: {
+      type: String,
+      enum: ['students', 'teachers'],
+      default: 'students',
+    },
+
+    // audience='teachers' bo'lganda testni ishlay oladigan o'qituvchilar
+    targetTeachers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+
+    // Test berilgani haqida xabar olgan o'qituvchilar — test o'chirib-yoqilganda
+    // xabar takror ketmasligi uchun
+    notifiedTeachers: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+      select: false,
+    },
+
     // Quiz qaysi sinf(lar) uchun mo'ljallangan — bir nechta sinf/parallel bo'lishi mumkin
     // (masalan 3-A, 3-B, 4-A). letter bo'sh bo'lsa — shu grade raqamining BARCHA
     // parallellari nazarda tutiladi. Har bir yozuv o'zining availableFrom/availableUntil,
@@ -78,7 +97,11 @@ const quizSchema = new mongoose.Schema(
         },
       ],
       validate: {
-        validator: (arr) => Array.isArray(arr) && arr.length > 0,
+        // findByIdAndUpdate'da `this` — Query, u yerda quiz.service o'zi tekshiradi
+        validator(arr) {
+          if (this instanceof mongoose.Query || this.audience === 'teachers') return true;
+          return Array.isArray(arr) && arr.length > 0;
+        },
         message: 'Kamida 1 ta sinf tanlanishi shart',
       },
     },

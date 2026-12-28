@@ -797,7 +797,7 @@ async function advanceReviewFlow(telegramId) {
       telegramId,
       // parse_mode yo'q — o'quvchi ismi/test nomidagi "<", "&" xabarni buzmasligi uchun
       `${quizAttemptService.TEACHER_RESULT_TITLE}\n${message}\n\n` +
-        `O'quvchiga natija yuborildi. Boshqa tekshiriladigan ishlar: /tekshir`
+        `Natija yuborildi. Boshqa tekshiriladigan ishlar: /tekshir`
     );
   } catch (error) {
     console.error('Botda review yakunlash xatosi:', error.message);

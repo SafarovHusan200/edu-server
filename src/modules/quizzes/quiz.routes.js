@@ -115,6 +115,23 @@ router.get('/my', authenticate, quizController.getQuizzesMy);
 
 /**
  * @swagger
+ * /quizzes/assigned:
+ *   get:
+ *     summary: O'qituvchiga ishlash uchun berilgan faol testlar
+ *     tags: [Quizzes]
+ *     description: "Ruxsat: teacher. audience='teachers' bo'lib, targetTeachers ichida shu o'qituvchi bor testlar (questionsCount va myAttempts bilan)"
+ *     parameters:
+ *       - { name: page, in: query, schema: { type: integer, default: 1 } }
+ *       - { name: limit, in: query, schema: { type: integer, default: 10 } }
+ *     responses:
+ *       200: { description: "data: { quizzes, meta }" }
+ *       401: { $ref: '#/components/responses/Unauthorized' }
+ *       403: { $ref: '#/components/responses/Forbidden' }
+ */
+router.get('/assigned', authenticate, authorize('teacher'), quizController.getAssignedQuizzes);
+
+/**
+ * @swagger
  * /quizzes/activation-usage:
  *   get:
  *     summary: Joriy haftada faollashtirilgan yangi testlar va limit
@@ -306,6 +323,8 @@ router.get(
  *               passingScore: { type: integer, minimum: 0, maximum: 100, default: 60 }
  *               maxAttempts: { type: integer, minimum: 1, default: 3 }
  *               timeLimit: { type: integer, minimum: 1, description: 'Daqiqada' }
+ *               audience: { type: string, enum: [students, teachers], default: students, description: "Kimlar ishlaydi. Keyin o'zgartirib bo'lmaydi" }
+ *               targetTeachers: { type: array, items: { type: string }, description: "audience='teachers' bo'lsa majburiy: o'qituvchilar ID'lari (targetGrades kerak emas)" }
  *               targetGrades:
  *                 type: array
  *                 minItems: 1
@@ -570,10 +589,10 @@ router.delete(
  *                   properties:
  *                     data: { $ref: '#/components/schemas/QuizAttempt' }
  *       401: { $ref: '#/components/responses/Unauthorized' }
- *       403: { description: "Rol 'student' emas, yoki bu test studentning sinfi uchun mo'ljallanmagan (targetGrades'da yo'q)" }
+ *       403: { description: "Bu test o'quvchining sinfi uchun emas (targetGrades'da yo'q) yoki o'qituvchiga berilmagan (targetTeachers'da yo'q)" }
  */
 // Boshlash
-router.post('/:quizId/start', authenticate, authorize('student'), attemptController.startAttempt);
+router.post('/:quizId/start', authenticate, authorize('student', 'teacher'), attemptController.startAttempt);
 
 /**
  * @swagger
@@ -621,7 +640,7 @@ router.post('/:quizId/start', authenticate, authorize('student'), attemptControl
 router.post(
   '/attempts/:attemptId/submit',
   authenticate,
-  authorize('student'),
+  authorize('student', 'teacher'),
   submitValidation,
   validate,
   attemptController.submitAttempt
@@ -668,7 +687,7 @@ router.post(
 router.put(
   '/attempts/:attemptId/answers',
   authenticate,
-  authorize('student'),
+  authorize('student', 'teacher'),
   draftAnswersValidation,
   validate,
   attemptController.saveDraftAnswers
@@ -707,7 +726,7 @@ router.put(
 router.post(
   '/attempts/:attemptId/violations',
   authenticate,
-  authorize('student'),
+  authorize('student', 'teacher'),
   violationValidation,
   validate,
   attemptController.logViolation
