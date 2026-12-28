@@ -128,6 +128,12 @@ const definition = {
           avatar: { type: 'string', nullable: true },
           grade: { $ref: '#/components/schemas/Grade' },
           role: { type: 'string', enum: ['student', 'teacher', 'parent', 'director', 'admin', 'superadmin'] },
+          subRole: {
+            type: 'string',
+            nullable: true,
+            enum: ['psychologist', null],
+            description: "Faqat role='teacher' uchun; null — oddiy o'qituvchi",
+          },
           tarif: { type: 'string', enum: ['standart', 'premium'] },
           premiumExpiresAt: {
             type: 'string',

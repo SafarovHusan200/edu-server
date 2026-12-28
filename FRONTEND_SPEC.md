@@ -304,6 +304,7 @@ qoidalari, javob namunalari) uchun backend ishga tushganda `/api-docs` (Swagger 
 | GET | /users/:id | admin, superadmin | Bitta foydalanuvchi |
 | PATCH | /users/:id/verify | admin, superadmin | Ro'yxatdan o'tishni tasdiqlash |
 | PATCH | /users/:id/block | admin, superadmin | Bloklash/blokdan chiqarish: `isBlocked` |
+| PATCH | /users/:id/sub-role | admin, superadmin | O'qituvchining sub-roli: `subRole` (`psychologist` yoki `null` — oddiy o'qituvchi). Rol o'zgarsa avtomatik bekor bo'ladi |
 | POST | /users | superadmin | Istalgan rolda user yaratish: `name,phone,password,role,tarif,grade` |
 | PATCH | /users/:id | superadmin | Tahrirlash (rol shu jumladan): `name,phone,role,tarif,grade` |
 | DELETE | /users/:id | superadmin | O'chirish |

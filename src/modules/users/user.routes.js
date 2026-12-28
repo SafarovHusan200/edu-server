@@ -14,6 +14,7 @@ const {
   createUserValidation,
   resetPasswordValidation,
   setBlockedValidation,
+  setSubRoleValidation,
   updateUserValidation,
   classRosterValidation,
   listUsersValidation,
@@ -588,7 +589,7 @@ router.get('/:id', authorize('admin', 'superadmin'), userController.getUserById)
  *       - { $ref: '#/components/parameters/HistoryLimit' }
  *       - { $ref: '#/components/parameters/HistoryFrom' }
  *       - { $ref: '#/components/parameters/HistoryTo' }
- *       - { name: type, in: query, schema: { type: string, enum: [login, register, verified, blocked, unblocked, role_changed, tarif_changed, grade_changed, password_reset, avatar_removed, profile_updated] } }
+ *       - { name: type, in: query, schema: { type: string, enum: [login, register, verified, blocked, unblocked, role_changed, sub_role_changed, tarif_changed, grade_changed, password_reset, avatar_removed, profile_updated] } }
  *     responses:
  *       200: { description: Faollik }
  *       403: { $ref: '#/components/responses/Forbidden' }
@@ -690,6 +691,53 @@ router.patch(
  */
 // PATCH /api/v1/users/:id/verify — admin, superadmin
 router.patch('/:id/verify', authorize('admin', 'superadmin'), userController.verifyUser);
+
+/**
+ * @swagger
+ * /users/{id}/sub-role:
+ *   patch:
+ *     summary: O'qituvchining sub-rolini belgilash (psixolog yoki oddiy o'qituvchi)
+ *     tags: [Users]
+ *     description: "Ruxsat: admin, superadmin. Faqat role=teacher uchun; null — oddiy o'qituvchi. Foydalanuvchi roli o'zgarsa sub-rol avtomatik bekor bo'ladi."
+ *     parameters:
+ *       - { $ref: '#/components/parameters/IdParam' }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [subRole]
+ *             properties:
+ *               subRole: { type: string, nullable: true, enum: [psychologist, null] }
+ *     responses:
+ *       200:
+ *         description: Yangilandi
+ *         content:
+ *           application/json:
+ *             schema:
+ *               allOf:
+ *                 - $ref: '#/components/schemas/SuccessResponse'
+ *                 - type: object
+ *                   properties:
+ *                     data:
+ *                       type: object
+ *                       properties:
+ *                         user: { $ref: '#/components/schemas/User' }
+ *       400: { description: "Foydalanuvchi o'qituvchi emas" }
+ *       401: { $ref: '#/components/responses/Unauthorized' }
+ *       403: { $ref: '#/components/responses/Forbidden' }
+ *       404: { $ref: '#/components/responses/NotFound' }
+ *       422: { $ref: '#/components/responses/ValidationError' }
+ */
+// PATCH /api/v1/users/:id/sub-role — admin, superadmin
+router.patch(
+  '/:id/sub-role',
+  authorize('admin', 'superadmin'),
+  setSubRoleValidation,
+  validate,
+  userController.setSubRole
+);
 
 /**
  * @swagger

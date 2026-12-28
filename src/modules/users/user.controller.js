@@ -122,6 +122,13 @@ const setBlocked = asyncHandler(async (req, res) => {
     .json(new ApiResponse(200, isBlocked ? 'Foydalanuvchi bloklandi' : 'Blok olib tashlandi', { user }));
 });
 
+// PATCH /api/v1/users/:id/sub-role — admin, superadmin
+const setSubRole = asyncHandler(async (req, res) => {
+  const user = await userService.setSubRole(req.params.id, req.body.subRole, req.user.id);
+
+  res.status(200).json(new ApiResponse(200, 'Sub-rol yangilandi', { user }));
+});
+
 // PATCH /api/v1/users/:id — superadmin
 const updateUser = asyncHandler(async (req, res) => {
   const { name, phone, role, tarif, grade } = req.body;
@@ -202,6 +209,7 @@ module.exports = {
   getUsers,
   getUserById,
   setBlocked,
+  setSubRole,
   updateUser,
   deleteUser,
   linkTelegram,

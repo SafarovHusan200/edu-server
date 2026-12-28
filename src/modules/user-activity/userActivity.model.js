@@ -12,6 +12,7 @@ const ACTIVITY_TYPES = [
   'blocked',
   'unblocked',
   'role_changed', // { from, to }
+  'sub_role_changed', // { from, to } — null: oddiy o'qituvchi
   'tarif_changed', // { from, to, expiresAt }
   'grade_changed', // { from: "4-B", to: "5-B" }
   'password_reset',

@@ -290,6 +290,29 @@ const setBlocked = async (id, isBlocked, actorId = null) => {
   return user;
 };
 
+// PATCH /users/:id/sub-role — admin/superadmin: o'qituvchining sub-rolini belgilaydi
+// (null — oddiy o'qituvchi)
+const setSubRole = async (id, subRole, actorId = null) => {
+  const user = await User.findById(id);
+  if (!user) throw new ApiError(404, 'Foydalanuvchi topilmadi');
+  if (user.role !== 'teacher') {
+    throw new ApiError(400, "Sub-rol faqat o'qituvchiga beriladi");
+  }
+
+  const from = user.subRole ?? null;
+  if (from === subRole) return user;
+
+  user.subRole = subRole;
+  await user.save();
+  await logActivity({
+    userId: user._id,
+    type: 'sub_role_changed',
+    actorId,
+    meta: { from, to: subRole },
+  });
+  return user;
+};
+
 // PATCH /users/:id — superadmin: istalgan foydalanuvchini (rol ham) tahrirlaydi
 const updateUser = async (id, { name, phone, role, tarif, grade }, actorId = null) => {
   const user = await User.findById(id);
@@ -496,6 +519,7 @@ module.exports = {
   getUsers,
   getUserById,
   setBlocked,
+  setSubRole,
   updateUser,
   deleteUser,
   createTelegramLinkToken,

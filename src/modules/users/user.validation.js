@@ -6,6 +6,9 @@ const User = require('./user.model');
 // user.model.js dagi grade.letter enum'i bilan sinxron (null'siz)
 const GRADE_LETTERS = User.schema.path('grade.letter').enumValues.filter(Boolean);
 
+// user.model.js dagi subRole enum'i bilan sinxron (null'siz)
+const SUB_ROLES = User.schema.path('subRole').enumValues.filter(Boolean);
+
 const updateMeValidation = [
   body('name')
     .optional()
@@ -91,6 +94,13 @@ const resetPasswordValidation = [
 
 const setBlockedValidation = [
   body('isBlocked').isBoolean().withMessage("isBlocked true yoki false bo'lishi kerak"),
+];
+
+// subRole majburiy: null — oddiy o'qituvchi
+const setSubRoleValidation = [
+  body('subRole')
+    .custom((value) => value === null || SUB_ROLES.includes(value))
+    .withMessage(`subRole null yoki quyidagilardan biri bo'lishi kerak: ${SUB_ROLES.join(', ')}`),
 ];
 
 const updateUserValidation = [
@@ -214,5 +224,6 @@ module.exports = {
   createUserValidation,
   resetPasswordValidation,
   setBlockedValidation,
+  setSubRoleValidation,
   updateUserValidation,
 };

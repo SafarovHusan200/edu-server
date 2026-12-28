@@ -65,6 +65,14 @@ const userSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Faqat role='teacher' uchun ma'noli (boshqa rollarda pre('validate') null qiladi).
+    // Yangi sub-rol (masalan 'methodist', 'librarian') shu enum'ga qo'shiladi.
+    subRole: {
+      type: String,
+      enum: ['psychologist', null],
+      default: null,
+    },
+
     tarif: {
       type: String,
       enum: ['standart', 'premium'],
@@ -177,6 +185,9 @@ userSchema.pre('save', async function () {
 });
 
 userSchema.pre('validate', async function () {
+  // Rol o'zgarsa sub-rol ham bekor bo'ladi — keyin yana teacher qilinsa o'zi tiklanib qolmaydi
+  if (this.role !== 'teacher' && this.subRole) this.subRole = null;
+
   if (this.role === 'student') {
     if (!this.grade?.number) {
       this.invalidate('grade.number', 'Sinf raqami kiritilishi shart');
