@@ -220,6 +220,48 @@ describe("O'qituvchilar uchun test (audience='teachers')", () => {
     }
   });
 
+  test("allTeachers: egasidan boshqa barcha o'qituvchilar ishlaydi, boshqa rollar emas", async () => {
+    const res = await create({ allTeachers: true, targetTeachers: undefined });
+    expect(res.status).toBe(201);
+    const { _id: id } = res.body.data.quiz;
+    expect(res.body.data.quiz.allTeachers).toBe(true);
+    await Question.create({ quiz: id, text: 'S', type: 'true_false', correctAnswer: true });
+    expect((await patch(id, { isActive: true })).status).toBe(200);
+
+    // Keyin ro'yxatdan o'tgan o'qituvchi ham ko'radi
+    const late = await createUser({ role: 'teacher' });
+    const assigned = async (token) =>
+      (await auth(request(app).get(`${api}/assigned`), token)).body.data.quizzes;
+    for (const { token } of [taker, other, late]) {
+      expect((await assigned(token)).map((q) => q._id)).toEqual([id]);
+      expect((await auth(request(app).get(`${api}/${id}`), token)).status).toBe(200);
+      expect((await start(id, token)).status).toBeLessThan(300);
+    }
+    expect(await assigned(owner.token)).toEqual([]);
+    expect((await start(id, owner.token)).status).toBe(403);
+    expect((await request(app).get(`${api}/${id}`)).status).toBe(403);
+    expect((await auth(request(app).get(`${api}/${id}`), student.token)).status).toBe(403);
+    expect((await start(id, student.token)).status).toBe(403);
+    expect((await auth(request(app).get(`${api}/${id}/answers`), other.token)).status).toBe(403);
+
+    expect(await Notification.countDocuments({ user: taker.user._id })).toBe(1);
+    expect(await Notification.countDocuments({ user: { $in: [owner.user._id, student.user._id] } })).toBe(0);
+  });
+
+  test('allTeachers tahrirda yoqiladi va o\'chiriladi', async () => {
+    const { id } = await activeQuiz();
+    expect((await patch(id, { allTeachers: true })).status).toBe(200);
+    expect((await Quiz.findById(id)).targetTeachers).toHaveLength(0);
+    // Oddiy tahrir (masalan nom) sozlamani o'zgartirmaydi
+    expect((await patch(id, { title: 'Yangi nom' })).status).toBe(200);
+    expect((await Quiz.findById(id)).allTeachers).toBe(true);
+
+    expect((await patch(id, { allTeachers: false })).status).toBe(400);
+    const back = await patch(id, { allTeachers: false, targetTeachers: [String(taker.user._id)] });
+    expect(back.status).toBe(200);
+    expect((await auth(request(app).get(`${api}/${id}`), other.token)).status).toBe(403);
+  });
+
   test("o'qituvchilar testi ulashilmaydi va kursga bog'lanmaydi", async () => {
     const { id } = await activeQuiz();
     const share = await auth(request(app).post(`${api}/${id}/share`), owner.token)

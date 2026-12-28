@@ -324,6 +324,7 @@ router.get(
  *               maxAttempts: { type: integer, minimum: 1, default: 3 }
  *               timeLimit: { type: integer, minimum: 1, description: 'Daqiqada' }
  *               audience: { type: string, enum: [students, teachers], default: students, description: "Kimlar ishlaydi. Keyin o'zgartirib bo'lmaydi" }
+ *               allTeachers: { type: boolean, default: false, description: "audience='teachers' bo'lganda: barcha o'qituvchilarga (targetTeachers kerak emas)" }
  *               targetTeachers: { type: array, items: { type: string }, description: "audience='teachers' bo'lsa majburiy: o'qituvchilar ID'lari (targetGrades kerak emas)" }
  *               targetGrades:
  *                 type: array

@@ -22,6 +22,7 @@ const createQuiz = asyncHandler(async (req, res) => {
     targetGrades,
     audience,
     targetTeachers,
+    allTeachers,
     antiCheat,
   } = req.body;
 
@@ -38,6 +39,7 @@ const createQuiz = asyncHandler(async (req, res) => {
     targetGrades,
     audience,
     targetTeachers,
+    allTeachers,
     antiCheat,
     createdBy: req.user.id,
   });

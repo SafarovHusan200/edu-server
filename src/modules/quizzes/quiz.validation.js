@@ -54,13 +54,20 @@ const quizValidation = [
     .isIn(['students', 'teachers'])
     .withMessage("audience: students yoki teachers bo'lishi kerak"),
 
+  body('allTeachers')
+    .optional()
+    .isBoolean()
+    .withMessage("allTeachers true/false bo'lishi kerak")
+    .bail()
+    .toBoolean(),
+
   body('targetTeachers')
-    .if(body('audience').equals('teachers'))
+    .if((_value, { req }) => req.body.audience === 'teachers' && req.body.allTeachers !== true)
     .isArray({ min: 1, max: 200 })
     .withMessage("Kamida 1 ta o'qituvchi tanlanishi shart (ko'pi bilan 200 ta)"),
 
   body('targetTeachers.*')
-    .if(body('audience').equals('teachers'))
+    .if((_value, { req }) => req.body.audience === 'teachers' && req.body.allTeachers !== true)
     .isMongoId()
     .withMessage("O'qituvchi ID'si noto'g'ri formatda"),
 

@@ -72,6 +72,10 @@ const quizSchema = new mongoose.Schema(
     // audience='teachers' bo'lganda testni ishlay oladigan o'qituvchilar
     targetTeachers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
 
+    // true — testni egasidan boshqa BARCHA o'qituvchilar ishlaydi (keyin ro'yxatdan
+    // o'tganlari ham); bunda targetTeachers bo'sh bo'ladi
+    allTeachers: { type: Boolean, default: false },
+
     // Test berilgani haqida xabar olgan o'qituvchilar — test o'chirib-yoqilganda
     // xabar takror ketmasligi uchun
     notifiedTeachers: {
