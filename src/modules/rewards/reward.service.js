@@ -299,7 +299,7 @@ const bulkUpdateRedemptions = async ({ action, ids, adminId, note }) => {
     const doc = await RewardRedemption.findOneAndUpdate(
       { _id: id, status: config.from },
       { $set: config.set(adminId, note) },
-      { new: true }
+      { returnDocument: 'after' }
     ).populate('reward', 'title');
     if (doc) updated.push(doc);
   }
