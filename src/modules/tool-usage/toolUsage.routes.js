@@ -19,14 +19,14 @@ router.use(authenticate, authorize('teacher', 'admin', 'superadmin'));
  *     tags: [ToolUsage]
  *     description: >
  *       Ruxsat: teacher, admin, superadmin. Standart tarifdagi o'qituvchi har bir asbobni
- *       (live_quiz, typing_race, board_lesson) oyiga `limit` marta ishlatadi; premium va
+ *       (live_quiz, typing_race, board_lesson, ai_lesson) oyiga `limit` marta ishlatadi; premium va
  *       admin uchun `unlimited: true`, `remaining: null`. Hisob `resetsAt`da (keyingi oyning
  *       1-kuni, Toshkent vaqti) nolga qaytadi. Bir xil viktorina/dars/xona 2 soat ichida qayta
  *       ishga tushirilsa yangi foydalanish hisoblanmaydi. Limit tugaganda asbobni ishga
  *       tushiruvchi so'rov 403 va `code: PREMIUM_REQUIRED` qaytaradi.
  *     responses:
  *       200:
- *         description: "data: { usage: { unlimited, limit, resetsAt, tools: { live_quiz: { used, remaining }, typing_race: {...}, board_lesson: {...} } } }"
+ *         description: "data: { usage: { unlimited, limit, resetsAt, tools: { live_quiz: { used, remaining }, typing_race: {...}, board_lesson: {...}, ai_lesson: {...} } } }"
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       403: { $ref: '#/components/responses/Forbidden' }
  */

@@ -114,6 +114,8 @@ router.post('/upload-image', uploadImage('board-lessons').single('image'), contr
  *       Javob serverda tozalanadi: noto'g'ri mashqlar tashlab yuboriladi, shuning uchun
  *       slayd/mashq soni so'ralganidan kam bo'lishi mumkin.
  *       Javob odatda 10–40 soniya, model band bo'lsa 2 daqiqagacha.
+ *       Standart tarifda oyiga 3 marta (GET /tool-usage → ai_lesson), tugasa 403 va
+ *       `code: PREMIUM_REQUIRED`. Xato yoki bekor qilingan so'rov sanalmaydi.
  *     requestBody:
  *       required: true
  *       content:

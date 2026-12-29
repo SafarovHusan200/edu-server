@@ -315,3 +315,73 @@ describe('Claude client', () => {
     expect(mockCreate.mock.calls[0][0].model).toBe('claude-sonnet-5-6');
   });
 });
+
+describe('AI dars oylik limiti', () => {
+  const inDays = (days) => new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+  const usage = async (token) =>
+    (await request(app).get('/api/v1/tool-usage').set('Authorization', `Bearer ${token}`)).body.data.usage.tools;
+
+  test("standart o'qituvchi oyiga 3 ta tuzadi, 4-si PREMIUM_REQUIRED va Claude chaqirilmaydi", async () => {
+    mockCreate.mockResolvedValue(reply(GOOD));
+    // Bir xil mavzu qayta so'ralsa ham har biri alohida sanaladi
+    for (let i = 0; i < 3; i += 1) expect((await post(teacherToken)).status).toBe(200);
+    expect(mockCreate).toHaveBeenCalledTimes(3);
+
+    const blocked = await post(teacherToken);
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.code).toBe('PREMIUM_REQUIRED');
+    expect(mockCreate).toHaveBeenCalledTimes(3);
+
+    const tools = await usage(teacherToken);
+    expect(tools.ai_lesson).toEqual({ used: 3, remaining: 0 });
+    // Doskada ko'rsatish limiti alohida
+    expect(tools.board_lesson).toEqual({ used: 0, remaining: 3 });
+  });
+
+  test("AI xatosi va noto'g'ri so'rov urinishni kuydirmaydi", async () => {
+    retryPolicy.attempts = 1;
+    mockCreate.mockRejectedValue(overloaded());
+    expect((await post(teacherToken)).status).toBe(503);
+    expect((await post(teacherToken, { ...BODY, topic: '' })).status).toBe(422);
+    expect((await usage(teacherToken)).ai_lesson).toEqual({ used: 0, remaining: 3 });
+  });
+
+  test('javob kelmasdan bekor qilingan so\'rov sanalmaydi', async () => {
+    let finish;
+    const started = new Promise((resolve) => {
+      mockCreate.mockImplementation(() => {
+        resolve();
+        return new Promise((r) => { finish = () => r(reply(GOOD)); });
+      });
+    });
+    const server = app.listen(0);
+    try {
+      const controller = new AbortController();
+      const pending = fetch(`http://localhost:${server.address().port}${URL}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${teacherToken}` },
+        body: JSON.stringify(BODY),
+        signal: controller.signal,
+      }).catch((e) => e.name);
+      await started;
+      expect((await usage(teacherToken)).ai_lesson.used).toBe(1);
+      controller.abort();
+      expect(await pending).toBe('AbortError');
+      for (let i = 0; i < 40 && (await usage(teacherToken)).ai_lesson.used; i += 1) await new Promise((r) => setTimeout(r, 25));
+      expect((await usage(teacherToken)).ai_lesson.used).toBe(0);
+      finish();
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+
+  test('premium va admin cheklanmaydi', async () => {
+    mockCreate.mockResolvedValue(reply(GOOD));
+    const { token: premium } = await createUser({ role: 'teacher', tarif: 'premium', premiumExpiresAt: inDays(30) });
+    const { token: admin } = await createUser({ role: 'admin' });
+    for (const token of [premium, admin]) {
+      for (let i = 0; i < 4; i += 1) expect((await post(token)).status).toBe(200);
+      expect((await usage(token)).ai_lesson).toEqual({ used: 4, remaining: null });
+    }
+  });
+});

@@ -1,6 +1,8 @@
 // src/modules/board-lessons/boardLesson.controller.js
 
+const { randomUUID } = require('crypto');
 const boardLessonService = require('./boardLesson.service');
+const toolUsage = require('../tool-usage/toolUsage.service');
 const { generateLessonDraft, generateSlideQuiz } = require('./boardLesson.ai');
 const asyncHandler = require('../../utils/asyncHandler');
 const ApiResponse = require('../../utils/ApiResponse');
@@ -50,18 +52,22 @@ const duplicateLesson = asyncHandler(async (req, res) => {
   res.status(201).json(new ApiResponse(201, 'Dars nusxalandi', { lesson }));
 });
 
-// POST /api/v1/board-lessons/generate — AI qoralama (bazaga saqlanmaydi)
+// POST /api/v1/board-lessons/generate — AI qoralama (bazaga saqlanmaydi, oylik limit yechiladi)
 const generateDraft = asyncHandler(async (req, res) => {
   const { topic, grade, subject, slideCount, exerciseCount, notes, withImages } = req.body;
-  const draft = await generateLessonDraft({
-    topic,
-    grade,
-    subject,
-    slideCount,
-    exerciseCount,
-    notes,
-    withImages,
+  const use = await toolUsage.consume(req.user, 'ai_lesson', randomUUID());
+  // O'qituvchi bekor qilsa yoki internet uzilsa javob yetib bormaydi — urinish kuymasin
+  res.on('close', () => {
+    if (!res.writableEnded) toolUsage.refund(use).catch((e) => console.error('AI urinishini qaytarishda xato:', e.message));
   });
+
+  let draft;
+  try {
+    draft = await generateLessonDraft({ topic, grade, subject, slideCount, exerciseCount, notes, withImages });
+  } catch (error) {
+    await toolUsage.refund(use);
+    throw error;
+  }
   res.status(200).json(new ApiResponse(200, 'Dars qoralamasi tayyor', { draft }));
 });
 

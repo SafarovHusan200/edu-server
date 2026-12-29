@@ -5,7 +5,7 @@
 
 const mongoose = require('mongoose');
 
-const TOOLS = ['live_quiz', 'typing_race', 'board_lesson'];
+const TOOLS = ['live_quiz', 'typing_race', 'board_lesson', 'ai_lesson'];
 
 const toolUseSchema = new mongoose.Schema(
   {
@@ -22,6 +22,7 @@ const toolUseSchema = new mongoose.Schema(
     },
 
     // Nima ishga tushirildi: viktorina/dars id'si yoki "room" (Tez yoz xonasi).
+    // AI dars uchun har so'rovga yangi id — har biri alohida sanaladi.
     // Bir xil ref qisqa vaqt ichida qayta ishga tushirilsa yangi urinish hisoblanmaydi.
     ref: {
       type: String,

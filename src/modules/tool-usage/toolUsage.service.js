@@ -1,6 +1,6 @@
 // src/modules/tool-usage/toolUsage.service.js
 // Super-ustoz asboblari limiti: standart tarifdagi o'qituvchi har bir asbobni
-// (Jonli viktorina, Tez yoz, Interaktiv dars) oyiga TOOL_MONTHLY_LIMIT marta ishlatadi.
+// (Jonli viktorina, Tez yoz, Interaktiv dars, AI bilan dars tuzish) oyiga TOOL_MONTHLY_LIMIT marta ishlatadi.
 // Premium o'qituvchi va admin/superadmin uchun cheklov yo'q.
 
 const ToolUse = require('./toolUse.model');
@@ -21,6 +21,7 @@ const TOOL_LABELS = {
   live_quiz: 'Jonli viktorina',
   typing_race: 'Tez yoz',
   board_lesson: 'Interaktiv dars',
+  ai_lesson: 'AI bilan dars tuzish',
 };
 
 const isPremiumActive = (user) =>
@@ -58,6 +59,7 @@ const getUsage = async (user) => {
 };
 
 // Asbob ishga tushishidan OLDIN chaqiriladi. Limit tugagan bo'lsa 403 PREMIUM_REQUIRED.
+// Yangi yozuvni qaytaradi (yaqinda ochilgani qayta ochilsa — null).
 const consume = async (user, tool, ref) => {
   if (!TOOLS.includes(tool)) throw new Error(`Noma'lum asbob: ${tool}`);
   ref = String(ref);
@@ -68,7 +70,7 @@ const consume = async (user, tool, ref) => {
     ref,
     createdAt: { $gte: new Date(Date.now() - REPEAT_WINDOW_MS) },
   });
-  if (recent) return;
+  if (recent) return null;
 
   const month = currentMonth();
   if (!isUnlimited(user)) {
@@ -82,7 +84,12 @@ const consume = async (user, tool, ref) => {
     }
   }
 
-  await ToolUse.create({ user: user._id, tool, ref, month });
+  return ToolUse.create({ user: user._id, tool, ref, month });
 };
 
-module.exports = { TOOL_MONTHLY_LIMIT, REPEAT_WINDOW_MS, getUsage, consume, isUnlimited };
+// Asbob natija bermadi (AI xatosi, bekor qilindi) — band qilingan urinish qaytariladi
+const refund = async (use) => {
+  if (use) await ToolUse.deleteOne({ _id: use._id });
+};
+
+module.exports = { TOOL_MONTHLY_LIMIT, REPEAT_WINDOW_MS, getUsage, consume, refund, isUnlimited };
