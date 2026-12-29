@@ -128,6 +128,7 @@ router.post('/upload-image', uploadImage('board-lessons').single('image'), contr
  *               slideCount: { type: integer, enum: [4, 6, 8] }
  *               exerciseCount: { type: integer, enum: [5, 8, 10] }
  *               notes: { type: string, maxLength: 300, description: "O'qituvchi istagi (masalan: ko'proq hayotiy misol)" }
+ *               withImages: { type: boolean, default: false, description: "Slaydlarga Pixabay'dan surat qo'shish. Mos surat topilmagan slayd rasmsiz qoladi" }
  *     responses:
  *       200:
  *         description: Qoralama
@@ -157,7 +158,7 @@ router.post('/upload-image', uploadImage('board-lessons').single('image'), contr
  *       429: { description: "AI provayder limiti tugadi" }
  *       502: { description: "AI javobini o'qib bo'lmadi yoki yaroqli dars qaytmadi" }
  *       503: { description: "AI xizmati sozlanmagan / band / vaqtincha ishlamayapti. Model band bo'lsa server o'zi qayta urinadi (ANTHROPIC_FALLBACK_MODEL berilgan bo'lsa navbat bilan unga), jami 2 daqiqagacha" }
- *       504: { description: "AI 60 soniyada javob bermadi" }
+ *       504: { description: "AI vaqtida javob bermadi" }
  */
 // /:id dan OLDIN ro'yxatdan o'tkazilishi shart
 router.post('/generate', generateBoardLessonValidation, validate, controller.generateDraft);

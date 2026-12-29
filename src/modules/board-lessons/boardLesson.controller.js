@@ -52,8 +52,16 @@ const duplicateLesson = asyncHandler(async (req, res) => {
 
 // POST /api/v1/board-lessons/generate — AI qoralama (bazaga saqlanmaydi)
 const generateDraft = asyncHandler(async (req, res) => {
-  const { topic, grade, subject, slideCount, exerciseCount, notes } = req.body;
-  const draft = await generateLessonDraft({ topic, grade, subject, slideCount, exerciseCount, notes });
+  const { topic, grade, subject, slideCount, exerciseCount, notes, withImages } = req.body;
+  const draft = await generateLessonDraft({
+    topic,
+    grade,
+    subject,
+    slideCount,
+    exerciseCount,
+    notes,
+    withImages,
+  });
   res.status(200).json(new ApiResponse(200, 'Dars qoralamasi tayyor', { draft }));
 });
 

@@ -251,6 +251,11 @@ const generateBoardLessonValidation = [
     .trim()
     .isLength({ max: 300 })
     .withMessage('Izoh 300 ta belgidan oshmasligi kerak'),
+
+  body('withImages')
+    .optional({ values: 'null' })
+    .isBoolean({ strict: true })
+    .withMessage("withImages true yoki false bo'lishi kerak"),
 ];
 
 // POST /board-lessons/slide-quiz/generate — slayd matnidan mashq savollari (AI)

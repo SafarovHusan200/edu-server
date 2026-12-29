@@ -215,6 +215,9 @@ qoralamasini tuzadi, natija bazaga saqlanmaydi. Provayderga bog'liq hamma narsa
 variantlar 2-4, correctIndex, markdown'dan rasm/havola/HTML olib tashlanadi, so'ng HTML'ga o'giriladi), buzilgan JSON'da
 1 marta qayta urinish, har chaqiruvga 100 s, jami 120 s. Xarajat va limitni himoya qilish: bir vaqtda ko'pi bilan 3 ta chaqiruv
 (navbatda 60 s dan ko'p kutsa 503). Login qilgan foydalanuvchi uchun so'rov soni cheklanmaydi.
+`withImages: true` bo'lsa AI har slaydga inglizcha qidiruv so'zi beradi, `boardLesson.images.js` Pixabay'dan
+(`PIXABAY_API_KEY`, ixtiyoriy) teglari to'liq mos suratni topib, `uploads/board-lessons/pixabay_<id>.webp`
+qilib saqlaydi (qayta ishlatiladi). Rasm xatosi darsni yiqitmaydi — slayd rasmsiz qoladi.
 
 ### Ma'lumotlar zaxiralash (`src/jobs/`)
 Har kuni soat 03:00 (Asia/Tashkent, `node-cron`) butun MongoDB (barcha kolleksiyalar)

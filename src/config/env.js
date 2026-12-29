@@ -5,6 +5,7 @@ const requiredEnvVars = ['PORT', 'MONGO_URI', 'JWT_TOKEN_SECRET'];
 // Ixtiyoriy: yo'q bo'lsa server ishlayveradi, faqat tegishli funksiya o'chiq bo'ladi
 const optionalEnvVars = {
   ANTHROPIC_API_KEY: 'AI generatsiya (POST /board-lessons/generate, /slide-quiz/generate) 503 qaytaradi',
+  PIXABAY_API_KEY: "AI darslar rasmsiz yaratiladi",
 };
 
 // Faqat production'da majburiy: CLIENT_URL — CORS ruxsat etilgan saytlar (src/config/cors.js).

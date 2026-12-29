@@ -7,6 +7,7 @@ const Anthropic = require('@anthropic-ai/sdk');
 const ApiError = require('../../utils/ApiError');
 const { THEMES, ICONS } = require('./boardLesson.model');
 const { markdownToLessonHtml } = require('./boardLesson.text');
+const { findSlideImages } = require('./boardLesson.images');
 
 const DEFAULT_MODEL = 'claude-sonnet-5-6';
 // To'liq dars (8 slayd + 10 mashq) uzun javob — bitta chaqiruvga yetarli vaqt beriladi
@@ -74,14 +75,17 @@ const release = () => {
 
 // ─────────────── Prompt ───────────────
 
-const buildSystemInstruction = (grade) => `Sen O'zbekistondagi xususiy maktab o'qituvchisiga interaktiv doska uchun dars tayyorlovchi yordamchisan.
+const IMAGE_RULE = `
+- "imageQuery": slaydga mos suratni fotobankdan topish uchun INGLIZCHA 1–2 so'z. Suratga olsa bo'ladigan aniq narsa yoki joyni yoz (masalan "pizza", "green leaf", "Samarkand", "volcano"), mavhum tushuncha yoki ko'p ma'noli so'zni emas ("water cycle" o'rniga "rain cloud"). Surat mavzuni tushunishga yordam bermasa (qoida, formula, hisob-kitob, xulosa) — null.`;
+
+const buildSystemInstruction = (grade, withImages) => `Sen O'zbekistondagi xususiy maktab o'qituvchisiga interaktiv doska uchun dars tayyorlovchi yordamchisan.
 Hamma matn O'ZBEK tilida, LOTIN alifbosida bo'lsin (o' va g' — to'g'ri apostrof bilan: o', g').
 
 Qoidalar:
 - ${grade}-sinf o'quvchisining yoshiga mos, sodda va qiziqarli til ishlat; hayotiy misollar keltir.
 - Slaydlar ketma-ketligi: 1-slayd — kirish yoki qiziqtiruvchi savol; o'rtadagi slaydlar — mavzu bosqichma-bosqich (ta'rif, qoida, ishlangan misol); oxirgi slayd — qisqa xulosa.
 - Har bir slayd "body"si markdown: 3–5 qisqa qator yoki ro'yxat; muhim so'zlarni **qalin** qil. Jadval, rasm, havola va HTML ISHLATMA. Formulalarni oddiy matnda yoz (masalan 3/4 + 1/4 = 1).
-- Har bir slaydga mazmuniga mos "icon" tanla.
+- Har bir slaydga mazmuniga mos "icon" tanla.${withImages ? IMAGE_RULE : ''}
 - Mashqlar faqat slaydlarda o'tilgan mazmundan bo'lsin, osondan qiyinga tartiblangan. Har birida 2–4 variant va BITTA aniq to'g'ri javob; chalg'ituvchi variantlar ishonarli bo'lsin. To'g'ri javobning o'rni (correctIndex, 0 dan boshlanadi) mashqdan mashqqa har xil bo'lsin. Variant 120 belgidan oshmasin.
 - Faktlar va hisob-kitoblar aniq bo'lsin; ishonching komil bo'lmagan faktni yozma.
 - "theme" ni fanga mos tanla: ${THEMES.join(', ')}.
@@ -138,6 +142,23 @@ const LESSON_SCHEMA = {
   additionalProperties: false,
 };
 
+// Rasm so'ralganda har slaydga qidiruv so'zi ham qo'shiladi
+const SLIDE_SCHEMA = LESSON_SCHEMA.properties.slides.items;
+const LESSON_WITH_IMAGES_SCHEMA = {
+  ...LESSON_SCHEMA,
+  properties: {
+    ...LESSON_SCHEMA.properties,
+    slides: {
+      type: 'array',
+      items: {
+        ...SLIDE_SCHEMA,
+        properties: { ...SLIDE_SCHEMA.properties, imageQuery: { type: ['string', 'null'] } },
+        required: [...SLIDE_SCHEMA.required, 'imageQuery'],
+      },
+    },
+  },
+};
+
 // ─────────────── Javobni tozalash (AI'ga ishonmaymiz) ───────────────
 
 const truncate = (value, max) => {
@@ -174,6 +195,8 @@ const sanitizeSlide = (raw) => {
     layout: 'text',
     image: null,
     theme: null,
+    // Faqat ichki: generateLessonDraft javobdan olib tashlaydi
+    imageQuery: plainText(raw.imageQuery, 60) || null,
   };
 };
 
@@ -380,22 +403,37 @@ const runGeneration = async (spec) => {
   }
 };
 
+// Rasmlar uchun alohida vaqt; AI uzoq ishlagan bo'lsa qisqaradi — frontend 130s kutadi
+const IMAGES_BUDGET_MS = 12 * 1000;
+const TOTAL_BUDGET_MS = 125 * 1000;
+
+const attachImages = async (slides, withImages, startedAt) => {
+  const queries = slides.map((s) => s.imageQuery);
+  const budget = Math.min(IMAGES_BUDGET_MS, TOTAL_BUDGET_MS - (Date.now() - startedAt));
+  const images = withImages ? await findSlideImages(queries, budget) : [];
+  return slides.map(({ imageQuery, ...slide }, i) =>
+    images[i] ? { ...slide, image: images[i], layout: 'split' } : slide
+  );
+};
+
 /**
  * @param {{ topic: string, grade: number, subject?: string, slideCount: number,
- *           exerciseCount: number, notes?: string }} input
+ *           exerciseCount: number, notes?: string, withImages?: boolean }} input
  * @returns {Promise<object>} tozalangan draft (bazaga saqlanmaydi)
  */
 const generateLessonDraft = async (input) => {
+  const startedAt = Date.now();
+  const withImages = !!input.withImages && !!process.env.PIXABAY_API_KEY?.trim();
   const raw = await runGeneration({
     contents: buildContents(input),
-    systemInstruction: buildSystemInstruction(input.grade),
-    responseSchema: LESSON_SCHEMA,
+    systemInstruction: buildSystemInstruction(input.grade, withImages),
+    responseSchema: withImages ? LESSON_WITH_IMAGES_SCHEMA : LESSON_SCHEMA,
   });
   const draft = sanitizeDraft(raw, input);
   if (!draft.slides.length && !draft.exercises.length) {
     throw new ApiError(502, "AI yaroqli dars qaytarmadi. Qayta urinib ko'ring");
   }
-  return draft;
+  return { ...draft, slides: await attachImages(draft.slides, withImages, startedAt) };
 };
 
 // ─────────────── Slayd mashqi ───────────────
