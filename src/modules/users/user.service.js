@@ -438,18 +438,29 @@ const unlinkTelegram = async (userId) => {
 };
 
 // GET /users/leaderboard — eng ko'p diamond to'plagan studentlar
-const getLeaderboard = async ({ page, limit }, requesterId, requesterRole) => {
+// grade/gradeLetter berilsa — shu sinf ichidagi reyting (o'rinlar ham sinf bo'yicha)
+const getLeaderboard = async ({ page, limit, grade, gradeLetter }, requesterId, requesterRole) => {
   const { skip, limit: pageLimit, page: currentPage } = getPagination({ page, limit });
   const filter = { role: 'student' };
+  if (grade) filter['grade.number'] = Number(grade);
+  if (gradeLetter) filter['grade.letter'] = gradeLetter;
 
-  const [students, total] = await Promise.all([
+  const [students, total, classGroups] = await Promise.all([
     User.find(filter)
-      .select('name avatar diamonds tarif')
+      .select('name avatar diamonds tarif grade')
       .sort({ diamonds: -1 })
       .skip(skip)
       .limit(pageLimit),
     User.countDocuments(filter),
+    User.aggregate([
+      { $match: { role: 'student', 'grade.number': { $ne: null }, 'grade.letter': { $ne: null } } },
+      { $group: { _id: { number: '$grade.number', letter: '$grade.letter' }, count: { $sum: 1 } } },
+      { $sort: { '_id.number': 1, '_id.letter': 1 } },
+    ]),
   ]);
+
+  // Filtr tugmalari uchun: o'quvchisi bor sinflar (joriy filtrga bog'liq emas)
+  const classes = classGroups.map(({ _id, count }) => ({ number: _id.number, letter: _id.letter, count }));
 
   const leaderboard = students.map((student, index) => ({
     rank: skip + index + 1,
@@ -458,6 +469,7 @@ const getLeaderboard = async ({ page, limit }, requesterId, requesterRole) => {
     avatar: student.avatar,
     diamonds: student.diamonds,
     tarif: student.tarif,
+    grade: student.grade,
   }));
 
   // "Mening o'rnim" — ro'yxat qaysi sahifada bo'lishidan qat'i nazar, student
@@ -465,14 +477,15 @@ const getLeaderboard = async ({ page, limit }, requesterId, requesterRole) => {
   // topilmasa "100+" deb ko'rsatardi — endi aniq son beriladi)
   let me = null;
   if (requesterId && requesterRole === 'student') {
-    const myUser = await User.findById(requesterId).select('diamonds');
+    // Boshqa sinf tanlangan bo'lsa topilmaydi — me: null
+    const myUser = await User.findOne({ ...filter, _id: requesterId }).select('diamonds');
     if (myUser) {
-      const rank = (await User.countDocuments({ role: 'student', diamonds: { $gt: myUser.diamonds } })) + 1;
+      const rank = (await User.countDocuments({ ...filter, diamonds: { $gt: myUser.diamonds } })) + 1;
       me = { rank, diamonds: myUser.diamonds };
     }
   }
 
-  return { leaderboard, me, meta: buildMeta(total, currentPage, pageLimit) };
+  return { leaderboard, me, classes, meta: buildMeta(total, currentPage, pageLimit) };
 };
 
 // GET /users/teachers — testni ulashish uchun "kimga ulashish" select/qidiruv maydonini

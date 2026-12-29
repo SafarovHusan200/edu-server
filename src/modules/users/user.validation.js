@@ -133,6 +133,18 @@ const updateUserValidation = [
     .withMessage("Sinf harfi A, B, V, C, D, E, F dan biri bo'lishi kerak"),
 ];
 
+const leaderboardValidation = [
+  query('grade')
+    .optional({ values: 'falsy' })
+    .isInt({ min: 1, max: 11 })
+    .withMessage("Sinf 1-11 oralig'ida bo'lishi kerak"),
+
+  query('gradeLetter')
+    .optional({ values: 'falsy' })
+    .isIn(GRADE_LETTERS)
+    .withMessage(`Sinf harfi ${GRADE_LETTERS.join(', ')} dan biri bo'lishi kerak`),
+];
+
 const classRosterValidation = [
   query('grade')
     .notEmpty()
@@ -219,6 +231,7 @@ module.exports = {
   historyValidation,
   listUsersValidation,
   classRosterValidation,
+  leaderboardValidation,
   updateMeValidation,
   changePasswordValidation,
   createUserValidation,

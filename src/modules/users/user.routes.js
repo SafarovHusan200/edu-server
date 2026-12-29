@@ -17,6 +17,7 @@ const {
   setSubRoleValidation,
   updateUserValidation,
   classRosterValidation,
+  leaderboardValidation,
   listUsersValidation,
   historyValidation,
 } = require('./user.validation');
@@ -194,9 +195,14 @@ router.delete('/me/telegram', userController.unlinkTelegram);
  *       aks holda null). Ro'yxat qaysi sahifada bo'lishidan qat'i nazar hisoblanadi.
  *       Har bir elementda **YANGI** `tarif` ('standart'|'premium') bor — premium
  *       foydalanuvchini frontendda alohida rang/belgi bilan ajratish uchun.
+ *       `grade`/`gradeLetter` berilsa reyting va o'rinlar shu sinf ichida; so'ragan o'quvchi
+ *       boshqa sinfdan bo'lsa `me` null. `data.classes` — o'quvchisi bor sinflar
+ *       ([{ number, letter, count }]), filtrdan qat'i nazar.
  *     parameters:
  *       - { name: page, in: query, schema: { type: integer, default: 1 } }
  *       - { name: limit, in: query, schema: { type: integer, default: 10 } }
+ *       - { name: grade, in: query, schema: { type: integer, minimum: 1, maximum: 11 } }
+ *       - { name: gradeLetter, in: query, schema: { type: string, enum: [A, B, V, C, D, E, F] } }
  *     responses:
  *       200:
  *         description: Reyting ro'yxati
@@ -224,7 +230,7 @@ router.delete('/me/telegram', userController.unlinkTelegram);
 // GET /api/v1/users/leaderboard — istalgan login qilgan foydalanuvchi ko'ra oladi
 // /:id dan OLDIN ro'yxatdan o'tkazilishi shart, aks holda "leaderboard" so'zi
 // :id parametri sifatida ushlanib qoladi.
-router.get('/leaderboard', userController.getLeaderboard);
+router.get('/leaderboard', leaderboardValidation, validate, userController.getLeaderboard);
 
 /**
  * @swagger

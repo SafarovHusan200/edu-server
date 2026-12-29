@@ -167,15 +167,15 @@ const unlinkTelegram = asyncHandler(async (req, res) => {
 
 // GET /api/v1/users/leaderboard
 const getLeaderboard = asyncHandler(async (req, res) => {
-  const { page, limit } = req.query;
+  const { page, limit, grade, gradeLetter } = req.query;
 
-  const { leaderboard, me, meta } = await userService.getLeaderboard(
-    { page, limit },
+  const { leaderboard, me, classes, meta } = await userService.getLeaderboard(
+    { page, limit, grade, gradeLetter },
     req.user.id,
     req.user.role
   );
 
-  res.status(200).json(new ApiResponse(200, 'Reyting', { leaderboard, me, meta }));
+  res.status(200).json(new ApiResponse(200, 'Reyting', { leaderboard, me, classes, meta }));
 });
 
 // GET /api/v1/users/teachers — testni ulashish uchun o'qituvchi tanlash (select/qidiruv)
