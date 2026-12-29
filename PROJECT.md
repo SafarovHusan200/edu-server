@@ -207,13 +207,13 @@ Tuzilishi `live-quiz` moduliga o'xshash: egalik `createdBy` bo'yicha tekshirilad
 (`boardLesson.text.js`). Ro'yxatda slaydlar/mashqlar qaytarilmaydi — aggregate `$size` bilan
 `slideCount`/`exerciseCount` va `coverImage` hisoblanadi. `POST /:id/duplicate` — mustaqil nusxa.
 
-**AI qoralama** — `POST /board-lessons/generate`: Google Gemini (`@google/genai`, bepul tarif,
-`GEMINI_API_KEY` + `GEMINI_MODEL`; yo'q bo'lsa 503) mavzu/sinf bo'yicha slaydlar va mashqlar
+**AI qoralama** — `POST /board-lessons/generate`: Anthropic Claude (`@anthropic-ai/sdk`, pullik,
+`ANTHROPIC_API_KEY`; yo'q bo'lsa 503; model `ANTHROPIC_MODEL`, standart `claude-sonnet-5-6`) mavzu/sinf bo'yicha slaydlar va mashqlar
 qoralamasini tuzadi, natija bazaga saqlanmaydi. Provayderga bog'liq hamma narsa
 `boardLesson.ai.js`da (boshqa provayderga o'tish — faqat shu fayl): structured output
-(`responseSchema`), javob serverda qayta tozalanadi (`sanitizeDraft`: uzunliklar, enum'lar,
+(`output_config.format`), javob serverda qayta tozalanadi (`sanitizeDraft`: uzunliklar, enum'lar,
 variantlar 2-4, correctIndex, markdown'dan rasm/havola/HTML olib tashlanadi, so'ng HTML'ga o'giriladi), buzilgan JSON'da
-1 marta qayta urinish, 60 s timeout. Bepul limitni himoya qilish: bir vaqtda ko'pi bilan 3 ta chaqiruv
+1 marta qayta urinish, har chaqiruvga 100 s, jami 120 s. Xarajat va limitni himoya qilish: bir vaqtda ko'pi bilan 3 ta chaqiruv
 (navbatda 60 s dan ko'p kutsa 503). Login qilgan foydalanuvchi uchun so'rov soni cheklanmaydi.
 
 ### Ma'lumotlar zaxiralash (`src/jobs/`)

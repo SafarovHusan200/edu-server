@@ -1,12 +1,10 @@
 const request = require('supertest');
 
-const mockGenerateContent = jest.fn();
-jest.mock('@google/genai', () => {
-  const actual = jest.requireActual('@google/genai');
-  return {
-    Type: actual.Type,
-    GoogleGenAI: jest.fn().mockImplementation(() => ({ models: { generateContent: mockGenerateContent } })),
-  };
+const mockCreate = jest.fn();
+jest.mock('@anthropic-ai/sdk', () => {
+  const actual = jest.requireActual('@anthropic-ai/sdk');
+  const Client = jest.fn().mockImplementation(() => ({ beta: { messages: { create: mockCreate } } }));
+  return Object.assign(Client, { APIConnectionError: actual.APIConnectionError });
 });
 
 const app = require('../src/app');
@@ -42,9 +40,8 @@ afterAll(() => {
   process.env = ENV;
 });
 beforeEach(() => {
-  process.env.GEMINI_API_KEY = 'test-key';
-  process.env.GEMINI_MODEL = 'test-flash-model';
-  mockGenerateContent.mockReset();
+  process.env.ANTHROPIC_API_KEY = 'test-key';
+  mockCreate.mockReset();
   retryPolicy.delayMs = 0;
 });
 
@@ -79,13 +76,14 @@ describe('Slayd mashqi', () => {
 
   test('AI slayd matnidan savollar tuzadi (saqlanmaydi)', async () => {
     const { token } = await createUser({ role: 'teacher' });
-    mockGenerateContent.mockResolvedValue({
-      text: JSON.stringify({
+    mockCreate.mockResolvedValue({
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: JSON.stringify({
         questions: [
           { text: '1/3 + 1/3 = ?', options: ['2/3', '2/6', '1/3'], correctIndex: 0 },
           { text: 'Maxraj nima qiladi?', options: ["O'zgarmaydi", "Qo'shiladi"], correctIndex: 0 },
         ],
-      }),
+      }) }],
     });
     const res = await auth(request(app).post(`${URL}/slide-quiz/generate`), token).send({
       title: 'Qoida',
@@ -103,6 +101,6 @@ describe('Slayd mashqi', () => {
     const gen = (body) => auth(request(app).post(`${URL}/slide-quiz/generate`), token).send(body);
     expect((await gen({ body: '<p>qisqa</p>', count: 3 })).status).toBe(400);
     expect((await gen({ title: 'Qoida', count: 11 })).status).toBe(422);
-    expect(mockGenerateContent).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
   });
 });

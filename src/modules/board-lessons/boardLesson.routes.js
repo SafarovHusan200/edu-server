@@ -106,7 +106,7 @@ router.post('/upload-image', uploadImage('board-lessons').single('image'), contr
  * @swagger
  * /board-lessons/generate:
  *   post:
- *     summary: AI orqali dars qoralamasini tuzish (Gemini)
+ *     summary: AI orqali dars qoralamasini tuzish (Claude)
  *     tags: [BoardLessons]
  *     description: >
  *       Ruxsat: teacher, admin, superadmin. Natija BAZAGA SAQLANMAYDI — frontend qoralamani
@@ -156,7 +156,7 @@ router.post('/upload-image', uploadImage('board-lessons').single('image'), contr
  *       422: { $ref: '#/components/responses/ValidationError' }
  *       429: { description: "AI provayder limiti tugadi" }
  *       502: { description: "AI javobini o'qib bo'lmadi yoki yaroqli dars qaytmadi" }
- *       503: { description: "AI xizmati sozlanmagan / band / vaqtincha ishlamayapti. Model band bo'lsa server o'zi qayta urinadi (GEMINI_FALLBACK_MODEL berilgan bo'lsa navbat bilan unga), jami 2 daqiqagacha" }
+ *       503: { description: "AI xizmati sozlanmagan / band / vaqtincha ishlamayapti. Model band bo'lsa server o'zi qayta urinadi (ANTHROPIC_FALLBACK_MODEL berilgan bo'lsa navbat bilan unga), jami 2 daqiqagacha" }
  *       504: { description: "AI 60 soniyada javob bermadi" }
  */
 // /:id dan OLDIN ro'yxatdan o'tkazilishi shart
